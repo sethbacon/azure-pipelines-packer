@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.12](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.6.11...v1.6.12) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** patch semver for GHSA-rfgr-cjwv-66j6 ([#559](https://github.com/sethbacon/azure-pipelines-packer/issues/559)) ([b7d314a](https://github.com/sethbacon/azure-pipelines-packer/commit/b7d314a7fbcf9a04d05c6d358223baa94c767ccf))
+
 ## [1.6.11](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.6.10...v1.6.11) (2026-11-06)
 
 
