@@ -375,6 +375,11 @@ export abstract class BasePackerCommandHandler {
         this.tempSecretFiles.cleanup();
     }
 
+    /** See IPackerToolHandler.interruptRunning. */
+    public interruptRunningCommand(): Promise<void> | undefined {
+        return this.packerToolHandler.interruptRunning();
+    }
+
     // --- Dispatch ---
 
     public async executeCommand(command: string): Promise<number> {
