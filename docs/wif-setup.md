@@ -15,10 +15,44 @@ This means **the federation configuration on the cloud side is the actual securi
 Azure Resource Manager service connections with **Workload Identity Federation** authentication are created and federated entirely through the Azure DevOps UI — when you create the service connection and pick "Workload Identity federation (automatic)", ADO creates the Entra app registration's federated credential for you, scoped to that specific service connection.
 
 1. Create an **Azure Resource Manager** service connection in your ADO project (**Project Settings → Service connections → New**), selecting **Workload Identity federation (automatic)**.
-2. Assign the app registration's service principal the **minimum RBAC role** your Packer template needs at the narrowest scope that works — e.g. `Virtual Machine Contributor` on a single resource group for building a managed image, not `Contributor` on the subscription.
+2. Assign the app registration's service principal the **minimum RBAC role** your Packer template needs at the narrowest scope that works. See [Least-privilege roles for `azure-arm`](#least-privilege-roles-for-azure-arm) below: the narrow roles only work if the template is written for them.
 3. Reference `environmentServiceNameAzureRM` in the task with this service connection.
 
 **Packer-specific wiring:** unlike the Terraform extension's `azurerm` provider, `packer-plugin-azure` does not read `ARM_*` environment variables — the task injects `PKR_VAR_arm_client_id`, `PKR_VAR_arm_subscription_id`, `PKR_VAR_arm_tenant_id`, and `PKR_VAR_arm_client_jwt` as Packer variables, and **your template must declare and wire them** (see [`docs/yaml-examples.md`](yaml-examples.md#build--azure) for a worked `azure-arm` source block). Use a recent `packer-plugin-azure` version — older releases reject ADO-issued OIDC tokens with an "x5t header" error ([hashicorp/packer-plugin-azure#451](https://github.com/hashicorp/packer-plugin-azure/issues/451), fixed upstream).
+
+### Least-privilege roles for `azure-arm`
+
+By default `azure-arm` creates a temporary resource group, with a virtual network and a public IP in it, and deletes it afterwards. That needs rights to create resource groups across the subscription. `Virtual Machine Contributor` on one resource group is not enough: it cannot create resource groups, virtual networks, public IPs or images.
+
+To keep the identity inside existing resource groups, tell the template to use them:
+
+```hcl
+source "azure-arm" "ubuntu" {
+  # Build inside an existing group. Do not also set location or
+  # temp_resource_group_name; the plugin rejects the combination.
+  build_resource_group_name = "rg-packer-build"
+
+  # An existing subnet, so no network or public IP is created. The agent must be
+  # able to reach the VM's private address, e.g. a self-hosted agent on this network.
+  virtual_network_name                = "vnet-build"
+  virtual_network_subnet_name         = "snet-packer"
+  virtual_network_resource_group_name = "rg-network"
+
+  managed_image_name                = "ubuntu-${formatdate("YYYYMMDDhhmm", timestamp())}"
+  managed_image_resource_group_name = "rg-images"
+  # ... client_id, image and VM settings
+}
+```
+
+Then assign:
+
+| Scope | Role |
+| ----- | ---- |
+| `rg-packer-build` | `Virtual Machine Contributor` |
+| the virtual network in `rg-network` | `Virtual Machine Contributor`, or a custom role with `Microsoft.Network/virtualNetworks/read` and `Microsoft.Network/virtualNetworks/subnets/join/action` |
+| `rg-images` | a custom role with `Microsoft.Resources/subscriptions/resourceGroups/read` and `Microsoft.Compute/images/read`, `/write` (add `/delete` if you build with `force`) |
+
+These come from the published role definitions and cover a Linux managed-image build. Other features need more: a Windows build over WinRM also uses a Key Vault, and publishing to an Azure Compute Gallery needs rights on the gallery. HashiCorp's own documentation asks for **Owner on the existing resource group**, so treat the table as a starting point, and if a build is refused, add the action named in the `AuthorizationFailed` error rather than a broader role.
 
 ## AWS (`aws`)
 
@@ -150,12 +184,37 @@ Create a service user (e.g. `svc-azdo-packer`) and add it to a group such as `Pa
 
 This is the part that actually decides who may exchange a token. Register the ADO issuer against your confidential application:
 
-- `issuer`: `https://vstoken.dev.azure.com/<your-org-id>`
-- `oauthClients`: `["<client-id from step 1>"]`
-- `clientClaimName` / `clientClaimValues`: `aud` / the audience your organization's tokens carry
-- `impersonationServiceUsers`: the service user from step 2
+```bash
+curl -X POST "https://<identity-domain-host>/admin/v1/IdentityPropagationTrusts" \
+  -H "Authorization: Bearer <access token with the Identity Domain Administrator role>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "schemas": ["urn:ietf:params:scim:schemas:oracle:idcs:IdentityPropagationTrust"],
+    "name": "azure-devops-packer",
+    "type": "JWT",
+    "active": true,
+    "issuer": "https://vstoken.dev.azure.com/<your-org-id>",
+    "publicKeyEndpoint": "https://vstoken.dev.azure.com/.well-known/jwks",
+    "oauthClients": ["<client-id from step 1>"],
+    "clientClaimName": "aud",
+    "clientClaimValues": ["<the audience your organization's tokens carry>"],
+    "subjectType": "User",
+    "subjectClaimName": "sub",
+    "allowImpersonation": true,
+    "impersonationServiceUsers": [
+      {
+        "rule": "sub eq sc://<ORG_NAME>/<PROJECT_NAME>/<SERVICE_CONNECTION_NAME>",
+        "value": "<id of the service user from step 2>"
+      }
+    ]
+  }'
+```
 
-**Scope the `sub` claim to the exact service connection.** As the security note at the top of this guide explains, the token carries ADO's default audience regardless of which cloud consumes it, so the trust configuration is the real boundary. A trust that accepts any `sub` lets *any* service connection in your organization exchange a token through it.
+`publicKeyEndpoint` is the `jwks_uri` that Azure DevOps publishes in `https://vstoken.dev.azure.com/<your-org-id>/.well-known/openid-configuration`.
+
+**The `rule` is what scopes the trust to one service connection.** Oracle treats `*` in an `eq` value as a wildcard, so never use `sub eq *` or a prefix such as `sub eq sc://<ORG_NAME>/*`; the `aud` filter does not make up for it. As the security note at the top of this guide explains, the token carries ADO's default audience regardless of which cloud consumes it, so the trust configuration is the real boundary. A trust that accepts any `sub` lets *any* service connection in your organization exchange a token through it.
+
+**Check that it refuses.** Run the task once with the intended connection, then once with `environmentServiceNameOCI` pointing at a different service connection and nothing else changed. Oracle fails the token request when no rule matches, so the second run must fail at the token exchange, before Packer starts. If it succeeds, the rule is too broad.
 
 ### 4. Grant an IAM policy
 
@@ -164,7 +223,7 @@ This is the part that actually decides who may exchange a token. Register the AD
 ### 5. Wire the pipeline
 
 ```yaml
-- task: PackerTask@1
+- task: PipelinePacker@1
   inputs:
     command: 'build'
     provider: 'oci'
@@ -225,7 +284,7 @@ A Packer build that runs longer than the exchanged credential's lifetime will st
 If your Packer templates build large or slow images (long provisioner scripts, big base images, multi-hour builds):
 
 - **Azure**: prefer a **Managed Identity**-backed service connection (`ManagedServiceIdentity` authorization scheme) for long builds — MSI credentials are refreshed by the Azure SDK for the life of the process, unlike a one-shot WIF assertion. If MSI is not available in your environment, a Service Principal with a client secret is the other long-build-safe fallback (the task will emit a warning recommending WIF, which you can accept for this specific case).
-- **AWS**: the assumed role's session duration is controlled by the IAM role's **Maximum session duration** setting (up to 12 hours) rather than anything this task configures — set it as high as your role's policy allows for long-running builds.
+- **AWS**: the session lasts **one hour**, and raising the IAM role's **Maximum session duration** does not change that. That setting is only a ceiling for callers that ask for a longer session; the web-identity environment variables this task sets have no way to ask, so STS applies its one-hour default. When the session ends the SDK tries to exchange the same ADO token again, which has expired by then. For builds that take longer, use the static-key scheme (`environmentAuthSchemeAWS: ServiceConnection`) for that pipeline, with an IAM user limited to what the build needs and a rotated key.
 - **GCP**: the exchanged access token from `external_account` credentials is refreshed automatically by Google's client libraries as long as the underlying ADO OIDC token used to establish it is still valid — but since the ADO token is one-shot and non-refreshable here, the build is bounded by that token's lifetime plus the derived session length, exactly as above.
 - **OCI**: the build is bounded by the UPST's lifetime, which Oracle sets and this task does not configure. There is no equivalent of AWS's role session-duration dial to turn up. If a build reliably outlives it, use the **API key** scheme (`environmentAuthSchemeOCI: ServiceConnection`) for that pipeline instead — an API key does not expire, which is the whole tradeoff being made, and it is the reason this task keeps both schemes rather than replacing one with the other.
 
@@ -238,6 +297,13 @@ For all four providers, prefer WIF over the static-credential alternative (AWS a
 - No long-lived secret is stored in Azure DevOps.
 - Tokens are short-lived: the ADO OIDC token expires in minutes, the exchanged cloud credential within the hour — see [Long-running builds and WIF token lifetime](#long-running-builds-and-wif-token-lifetime) for what that means for a slow build.
 - The trust condition above (issuer + audience + subject) can be scoped to a single service connection, unlike a static key/secret which grants access for as long as it exists and however widely it is shared.
+
+When you do use a static credential, it works from anywhere until it is revoked, so limit what it can do:
+
+- **AWS access key**: a dedicated IAM user with only the EC2/AMI actions the builder needs, no console password, and a rotation schedule.
+- **GCP key, Azure client secret, OCI API key**: a dedicated service account, app registration or user per pipeline purpose, with the same narrow roles recommended above for WIF.
+- **vSphere** (always a username and password): a dedicated vCenter account with a custom role, granted only on the folder, resource pool, datastore and network the build uses, not `Administrator`.
+- In Azure DevOps, restrict each service connection to the pipelines that need it instead of granting access to all pipelines.
 
 The Azure Service Principal (client secret) and AWS static-key paths remain supported for compatibility, but the task emits a warning recommending WIF when a Service Principal secret is used.
 

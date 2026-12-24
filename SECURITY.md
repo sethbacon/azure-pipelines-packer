@@ -25,7 +25,18 @@ Only the latest published release receives security fixes. If you are running an
 
 This extension injects cloud credentials as environment variables (never as CLI arguments) and clears every tracked variable in a `finally` block after each command. Secret values are registered with the agent's secret masker. Temporary credential files (OIDC tokens, GCP credential JSON, OCI/vSphere key material) are written with restrictive permissions and removed during cleanup. If you discover a case where a secret is logged, persisted, or leaked, please report it via the private advisory link above.
 
-**Upstream residual: `secureVarsFile` download disables TLS certificate validation on a proxy-configured agent.** `secure-file-loader.ts` wraps `azure-pipelines-tasks-securefiles-common` (Microsoft's own library) to download a `secureVarsFile`. That library's `SecureFileHelpers` unconditionally sets `ignoreSslError: true` on its ADO WebApi connection whenever `tl.getHttpProxyConfiguration()` returns a proxy — this task's own code never opts into that, and cannot opt out of it. On an agent configured with an HTTP(S) proxy, the secure-file download — authenticated with the job's `SystemVssConnection` token and returning the user's secret var-file — runs over a TLS channel with certificate validation disabled, so a MITM positioned at or behind the proxy could capture the token/file content or substitute var-file contents (packer variable poisoning). This does not trigger on an agent with no proxy configured, which is the common case. Track the upstream `microsoft/azure-pipelines-tasks` repository for a fix; in the meantime, on a proxy-configured self-hosted agent, prefer a pipeline secret variable (`-var` / `packerVariables`) over `secureVarsFile` for values sensitive enough that this matters.
+**Upstream residual: `secureVarsFile` download disables TLS certificate validation on a proxy-configured agent.** `secure-file-loader.ts` wraps `azure-pipelines-tasks-securefiles-common` (Microsoft's own library) to download a `secureVarsFile`. That library's `SecureFileHelpers` unconditionally sets `ignoreSslError: true` on its ADO WebApi connection whenever `tl.getHttpProxyConfiguration()` returns a proxy — this task's own code never opts into that, and cannot opt out of it. On an agent configured with an HTTP(S) proxy, the secure-file download — authenticated with the job's `SystemVssConnection` token and returning the user's secret var-file — runs over a TLS channel with certificate validation disabled, so a MITM positioned at or behind the proxy could capture the token/file content or substitute var-file contents (packer variable poisoning). This does not trigger on an agent with no proxy configured, which is the common case. Track the upstream `microsoft/azure-pipelines-tasks` repository for a fix; in the meantime, on a proxy-configured self-hosted agent, prefer a `PKR_VAR_<name>` environment variable, mapped from a secret pipeline variable in the step's `env:` block, over `secureVarsFile` for values sensitive enough that this matters:
+
+```yaml
+- task: PipelinePacker@1
+  inputs:
+    command: 'build'
+    templatePath: './images/ubuntu'
+  env:
+    PKR_VAR_ssh_password: $(sshPassword)   # secret pipeline variable
+```
+
+Declare the variable in the template with `sensitive = true`; Packer silently ignores a `PKR_VAR_` for a variable the template does not declare. Do not use `packerVariables` or a `-var` argument for a secret: both put the value on Packer's command line, where other processes on the agent can read it, and the task echoes them in the build log.
 
 ## Security-relevant toggles
 
@@ -80,11 +91,14 @@ co-located sidecar at all. To force a full re-verification of one suspect cache 
 mirror compromise is discovered) without enabling it fleet-wide, delete the tool's cached-version
 directory (or just its `.sha256` sidecar) under the agent's `_work/_tool` cache and re-run.
 
-## Plugin installation trust is delegated to Packer itself (`PipelinePackerTask@1`)
+## Plugin installation trust is delegated to Packer itself (`PipelinePacker@1`)
 
 `init` (with `-upgrade`) and `plugins install`/`plugins remove` hand off entirely to Packer's own
-plugin installer, which verifies each plugin's checksum against its published `SHA256SUMS` the same
-way this extension's own `PipelinePackerInstaller@1` verifies the Packer binary itself. This task
+plugin installer, which checks each plugin against the `SHA256SUMS` file published beside it in the
+same release. That detects a corrupted download. It does **not** authenticate the publisher: Packer
+checks no signature on plugins, so whoever can replace the binary in a release can replace its
+checksum too. This is weaker than how `PipelinePackerInstaller@1` verifies the Packer binary, where
+the checksums file itself is checked against HashiCorp's GPG key by default. This task
 layers no ADDITIONAL control on top: no task-level pinning of an explicit plugin version/checksum
 manifest, no allow-list of plugin sources, and no post-install verification step of its own. The
 `githubToken` input only raises the GitHub API rate limit for plugin downloads (`PACKER_GITHUB_API_TOKEN`)
@@ -92,8 +106,11 @@ manifest, no allow-list of plugin sources, and no post-install verification step
 
 This mirrors how the Packer CLI is normally used outside of ADO: an operator who wants pinned plugin
 versions declares a `required_plugins` block with explicit version constraints in the template
-itself, and Packer enforces that constraint at `init` time on its own. There is no ADO-specific gap
-here that a template-level `required_plugins` block does not already close.
+itself, and Packer enforces that constraint at `init` time on its own. That block pins **versions, not
+hashes**: Packer has no lock file, so a release whose files were replaced under the same version still
+satisfies it. Pin exact versions (`version = "= 1.2.3"`, not a range), and where that residual risk
+matters, install plugins from an internally reviewed copy: pre-provision them on the agent image and
+skip `init`, or install a reviewed binary with `packer plugins install --path`.
 
 **Deliberately not implemented: task-level enforcement that a template's `required_plugins` block
 exists and is pinned before allowing `init`/`plugins install` to proceed.** That would be a genuine
@@ -106,16 +123,14 @@ than folding into a documentation fix. If wanted, this should ship as an opt-in 
 preserving today's behavior for every existing pipeline) — not a change to what `init`/`plugins
 install` do by default.
 
-## Release pipeline residual risk: Entra token visible via process arguments
+## Marketplace publish token
 
-The `publish-marketplace` job in `release.yml` mints a Microsoft Entra access token, scoped only to the Azure DevOps resource app, and passes it to `tfx extension publish --token "$ENTRA_TOKEN"` to authenticate the Marketplace publish. The token is registered with `::add-mask::` so it never appears in the GitHub Actions log, but it is still visible in `/proc/<pid>/cmdline` for the lifetime of the `tfx` process — GitHub Actions runners do not hide process arguments from other processes in the same job.
+The `publish-marketplace` job in `release.yml` mints a Microsoft Entra access token, scoped only to the Azure DevOps resource app, and hands it to the shared `publish-marketplace` action, which feeds it to `tfx extension publish` on **stdin**. The token is not a process argument, so it does not appear in `/proc/<pid>/cmdline`. It is registered with `::add-mask::` before it is written to the step output.
 
-This was not fixed in code because `tfx-cli` 0.23.2 (the current pinned version) has no non-argv way to supply `--token`: no token-file option and no interactive stdin prompt. Two mitigations are in place instead:
+The token does exist in the memory and environment of that job while it runs. Two controls limit what that is worth:
 
-- **Token lifetime is capped at 10 minutes** via a Microsoft Graph `tokenLifetimePolicy` assigned to the publishing service principal (`tsm-azdo-marketplace-publisher`, shared with the `azure-pipelines-terraform` extension's identical publish flow), down from the platform default of ~60-90 minutes. The `tfx extension publish` step completes in seconds, so this costs nothing operationally while sharply narrowing the window in which an exfiltrated token would still be valid.
-- **The realistic exposure is narrow to begin with**: the only thing that could read `/proc/<pid>/cmdline` is other code already running in that same job, on a runner that is torn down immediately after. `npm ci --ignore-scripts` denies that other code a foothold in the first place, stopping a compromised transitive dependency (e.g. one accepted via a routine version bump) from ever executing in this job.
-
-If a future `tfx-cli` release adds a non-argv token option, this job should switch to it and the token-lifetime policy can be relaxed back toward the platform default if useful.
+- **Token lifetime is capped at 10 minutes** via a Microsoft Graph `tokenLifetimePolicy` assigned to the publishing service principal (`tsm-azdo-marketplace-publisher`, shared with the `azure-pipelines-terraform` extension's identical publish flow), down from the platform default of ~60-90 minutes. This is configured in Entra, not in this repository.
+- **`npm ci --ignore-scripts`** stops a compromised transitive dependency from running an install script in this job. The runner is discarded when the job ends.
 
 ## Standing OSV residuals
 
