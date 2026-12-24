@@ -8,15 +8,18 @@ const tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);
 tr.setInput('packerVersion', '1.12.0');
 tr.setInput('downloadSource', 'registry');
 tr.setInput('registryUrl', 'https://registry.example.com');
+tr.setInput('registryAllowedHosts', 'registry.example.com'); // no DNS lookup, so the run reaches the check under test
 // Path-traversal-shaped mirror name must be rejected before any network access.
 tr.setInput('registryMirrorName', '../../etc/passwd');
 
 tr.registerMock('os', {
     type: () => 'Linux',
-    arch: () => 'x64'
+    arch: () => 'x64',
+    tmpdir: () => '/tmp'
 });
 
 tr.registerMock('./http-client', {
+    downloadToFile: async () => { throw new Error('Should not download'); },
     fetchJson: async (url: string) => { throw new Error('Should not fetch with an invalid mirror name: ' + url); },
     fetchText: async (url: string) => { throw new Error('Should not fetch with an invalid mirror name: ' + url); }
 });

@@ -33,10 +33,18 @@ async function main() {
 
     tr.registerMock('os', {
         type: () => 'Linux',
-        arch: () => 'x64'
+        arch: () => 'x64',
+        tmpdir: () => '/tmp'
+    });
+
+    tr.registerMock('dns', {
+        promises: {
+            lookup: async (_host: string, _opts: unknown) => [{ address: '93.184.216.34', family: 4 }]
+        }
     });
 
     tr.registerMock('./http-client', {
+        downloadToFile: async () => { },
         fetchJson: async (url: string) => { throw new Error('Should not fetchJson on hashicorp path: ' + url); },
         fetchText: async (url: string) => {
             // ...but serve TAMPERED content alongside the original signature.

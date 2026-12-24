@@ -8,14 +8,17 @@ const tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);
 tr.setInput('packerVersion', '1.12.0');
 tr.setInput('downloadSource', 'mirror');
 tr.setInput('mirrorBaseUrl', 'https://artifacts.example.com/hashicorp/packer');
+tr.setInput('mirrorAllowedHosts', 'artifacts.example.com'); // no DNS lookup, so the run reaches the check under test
 // requireChecksum left unset — must default to fail-closed (true) since #43
 
 tr.registerMock('os', {
     type: () => 'Linux',
-    arch: () => 'x64'
+    arch: () => 'x64',
+    tmpdir: () => '/tmp'
 });
 
 tr.registerMock('./http-client', {
+    downloadToFile: async () => { },
     fetchJson: async (url: string) => { throw new Error('Mirror path should not call fetchJson: ' + url); },
     // Mirror does not publish a SHA256SUMS file for this version (HTTP 404 -> null).
     fetchTextAllow404: async (_url: string) => null

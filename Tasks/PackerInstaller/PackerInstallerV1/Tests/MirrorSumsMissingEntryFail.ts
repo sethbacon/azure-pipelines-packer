@@ -13,10 +13,12 @@ const tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);
 tr.setInput('packerVersion', '1.12.0');
 tr.setInput('downloadSource', 'mirror');
 tr.setInput('mirrorBaseUrl', 'https://artifacts.example.com/hashicorp/packer');
+tr.setInput('mirrorAllowedHosts', 'artifacts.example.com'); // no DNS lookup, so the run reaches the check under test
 
-tr.registerMock('os', { type: () => 'Linux', arch: () => 'x64' });
+tr.registerMock('os', { type: () => 'Linux', arch: () => 'x64', tmpdir: () => '/tmp' });
 
 tr.registerMock('./http-client', {
+    downloadToFile: async () => { },
     fetchJson: async (url: string) => { throw new Error('Mirror path should not call fetchJson: ' + url); },
     // SUMS is published but only lists an unrelated file -- not our zip.
     fetchTextAllow404: async (_url: string) =>

@@ -16,6 +16,12 @@ tr.registerMock('os', {
 
 const EXPECTED_SHA256 = 'aabbccdd00112233aabbccdd00112233aabbccdd00112233aabbccdd00112233';
 
+tr.registerMock('dns', {
+    promises: {
+        lookup: async (_host: string, _opts: unknown) => [{ address: '93.184.216.34', family: 4 }]
+    }
+});
+
 tr.registerMock('./http-client', {
     fetchJson: async (url: string) => {
         throw new Error('fetchJson should not be called for a specific version. Called with: ' + url);

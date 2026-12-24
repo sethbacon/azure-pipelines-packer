@@ -18,6 +18,12 @@ tr.registerMock('os', { type: () => 'Linux', arch: () => 'x64', tmpdir: () => '/
 
 const MATCHING_HASH = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
 
+tr.registerMock('dns', {
+    promises: {
+        lookup: async (_host: string, _opts: unknown) => [{ address: '93.184.216.34', family: 4 }]
+    }
+});
+
 tr.registerMock('./http-client', {
     fetchJson: async (url: string) => { throw new Error('Unexpected fetchJson: ' + url); },
     fetchText: async (_url: string) => `${MATCHING_HASH}  packer_1.12.0_linux_amd64.zip\n`

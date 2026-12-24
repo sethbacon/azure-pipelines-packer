@@ -8,16 +8,19 @@ const tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);
 tr.setInput('packerVersion', '1.12.0');
 tr.setInput('downloadSource', 'registry');
 tr.setInput('registryUrl', 'https://registry.example.com');
+tr.setInput('registryAllowedHosts', 'registry.example.com'); // no DNS lookup, so the run reaches the check under test
 tr.setInput('registryMirrorName', 'packer');
 
 tr.registerMock('os', {
     type: () => 'Linux',
-    arch: () => 'x64'
+    arch: () => 'x64',
+    tmpdir: () => '/tmp'
 });
 
 const EXPECTED_SHA256 = 'aabbccdd00112233aabbccdd00112233aabbccdd00112233aabbccdd00112233';
 
 tr.registerMock('./http-client', {
+    downloadToFile: async () => { throw new Error('Should not download'); },
     // A compromised/misconfigured registry returning a plain-HTTP download_url
     // must be rejected before any download is attempted, regardless of sha256.
     fetchJson: async (url: string) => {
