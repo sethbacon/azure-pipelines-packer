@@ -33,6 +33,7 @@ import './ProxyDispatcherL0';
 import './ProviderServiceInputL0';
 import './SecureVarFileGrammarL0';
 import './CommandInputsL0';
+import './HcpRegistryL0';
 
 describe('PackerTask Test Suite', function () {
 

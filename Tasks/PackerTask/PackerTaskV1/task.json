@@ -25,6 +25,11 @@
       "isExpanded": true
     },
     {
+      "name": "hcpRegistry",
+      "displayName": "HCP Packer Registry",
+      "isExpanded": false
+    },
+    {
       "name": "variables",
       "displayName": "Variables",
       "isExpanded": false
@@ -362,6 +367,26 @@
       "groupName": "providerAuth",
       "visibleRule": "provider = vsphere",
       "helpMarkDown": "Disable vCenter TLS certificate verification (sets <code>PKR_VAR_vsphere_insecure_connection=true</code>). The vSphere credentials are then sent over a connection whose server certificate is not authenticated, so an on-path attacker can capture them. Honoured ONLY when the service connection's vCenter host is, or resolves only to, a private or link-local address -- a public destination is refused, because disabling verification there is the interception scenario itself. Prefer trusting the vCenter's CA on the agent (NODE_EXTRA_CA_CERTS or the OS trust store) over this option."
+    },
+    {
+      "name": "environmentServiceNameHCP",
+      "type": "connectedService:PTPHCPServiceEndpoint",
+      "label": "HCP service connection",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "hcpRegistry",
+      "visibleRule": "command = build || command = validate || command = inspect || command = console || command = custom",
+      "helpMarkDown": "Optional, with any provider. HashiCorp Cloud Platform service connection (Pipeline HCP for Packer) that Packer uses to push build metadata to an HCP Packer registry and to read from it. What is pushed is set in the template's [hcp_packer_registry](https://developer.hashicorp.com/packer/docs/templates/hcl_templates/blocks/build/hcp_packer_registry) block. Needs Packer 1.9.1 or later."
+    },
+    {
+      "name": "hcpProjectId",
+      "type": "string",
+      "label": "HCP project ID",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "hcpRegistry",
+      "visibleRule": "command = build || command = validate || command = inspect || command = console || command = custom",
+      "helpMarkDown": "Optional. Use this HCP project instead of the one in the service connection. The service principal must have access to it."
     },
     {
       "name": "variableFiles",

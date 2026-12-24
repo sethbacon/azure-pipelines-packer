@@ -54,6 +54,13 @@ Confirm the **provider** input matches the service connection you supplied and t
 | `oci`     | `PKR_VAR_oci_*` | Template does not declare/use the `oci_*` variables (see below) |
 | `vsphere` | `PKR_VAR_vsphere_*` | Template does not declare/use the `vsphere_*` variables, or TLS verification fails |
 
+## HCP Packer: the build stops, or metadata goes to the wrong project
+
+- **The build stops before any image is built.** When the template has an `hcp_packer_registry` block, Packer signs in to HCP first and stops if it cannot. Check that `environmentServiceNameHCP` is set, that the service principal key has not been deleted, and that the principal has the Contributor role on the project.
+- **"is not a valid HCP project ID"** means the connection or `hcpProjectId` holds the project's name. Use its ID, which is a UUID.
+- **Metadata is in another project.** Packer older than 1.9.1 ignores the project ID. Install 1.9.1 or later.
+- **"Cleared the inherited environment variable 'HCP_…'"** means the agent sets an HCP variable that would redirect the credentials of the connection or replace them. Remove it from the agent.
+
 ## Azure / OCI / vSphere: credentials seem to be ignored
 
 `packer-plugin-azure`, `packer-plugin-oracle`, and `packer-plugin-vsphere` do not read plugin-native environment variables for credentials — all three handlers expose the connection as **Packer variables** (`PKR_VAR_arm_*`, `PKR_VAR_oci_*`, `PKR_VAR_vsphere_*`) instead. Your template must declare matching `variable` blocks and wire them to the builder `source`. See the [YAML examples](yaml-examples.md#build--azure) for the exact variable names and a sample source block for each provider.
