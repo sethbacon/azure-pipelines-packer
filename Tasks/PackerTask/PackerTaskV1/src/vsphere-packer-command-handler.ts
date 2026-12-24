@@ -3,7 +3,7 @@ import { PackerAuthorizationCommandInitializer } from './packer-commands';
 import { BasePackerCommandHandler } from './base-packer-command-handler';
 import { EnvironmentVariableHelper, readEndpointUrl, redactUrlCredentialsIn } from '@4cloudguru/pipeline-task-ado';
 import { assertTlsOptOutDestinationIsPrivate, TlsOptOutDestinationError } from '@4cloudguru/pipeline-task-core';
-import { assertIdentityValue, neutralizeEnvironmentVariables, requireSecretField, requireServiceConnection } from './credential-guards';
+import { assertUserName, neutralizeEnvironmentVariables, requireSecretField, requireServiceConnection } from './credential-guards';
 
 /**
  * The vSphere builder's competing-credential env var: an inherited or
@@ -58,7 +58,7 @@ export class PackerCommandHandlerVSphere extends BasePackerCommandHandler {
         // Presence is already enforced by optional=false (username is
         // isRequired:true in the endpoint definition), so this adds the value
         // check the sibling field always had.
-        const username = assertIdentityValue(
+        const username = assertUserName(
             tasks.getEndpointAuthorizationParameter(serviceName, "username", false),
             `vSphere service connection '${serviceName}' field 'username'`);
         // getEndpointAuthorizationParameter(..., false) already throws (LIB_EndpointAuthNotExist)

@@ -3,7 +3,7 @@ import { ToolRunner, IExecOptions } from 'azure-pipelines-task-lib/toolrunner';
 import { PackerBaseCommandInitializer, PackerAuthorizationCommandInitializer } from './packer-commands';
 import { TempSecretFileManager } from './temp-secret-file-manager';
 import { isWithinWorkingDirectory } from './path-containment';
-import { templateRefersToVariable } from './template-references';
+import { fileContains, lastArgument, templateRefersToVariable } from './template-references';
 import { sanitizeOutputVariableValue, captureManifestState, setBuildOutputs } from './output-variables';
 import { applyPassthroughEnvironmentVariables } from './environment-variable-policy';
 import { getSecureVarFileArgs } from './secure-file-loader';
@@ -198,9 +198,11 @@ export abstract class BasePackerCommandHandler {
 
     /** Adds `-var-file=` tokens (secure file + variableFiles) and `-var key=value` tokens. */
     protected async applyVarArgs(tool: ToolRunner, workingDirectory: string): Promise<void> {
+        // Recorded before the download, so that a failure part-way through still
+        // deletes the decrypted file (#577).
+        this.tempSecretFiles.setSecureFileId(tasks.getInput("secureVarsFile", false) || null);
         const secure = await getSecureVarFileArgs();
         if (secure) {
-            this.tempSecretFiles.setSecureFileId(secure.secureFileId);
             tool.arg(secure.varFileArg);
         }
 
@@ -258,6 +260,19 @@ export abstract class BasePackerCommandHandler {
     }
 
     /**
+     * The template the credential checks look at. Undefined means the `templatePath`
+     * input; null means it could not be determined. Only `custom` sets it, because
+     * that command ignores `templatePath` (#578).
+     */
+    private credentialTemplate: string | null | undefined;
+
+    /** False only when the template was read and does not refer to `var.<variableName>`. */
+    protected templateMayReferTo(variableName: string): boolean {
+        const target = this.credentialTemplate === undefined ? this.getTemplatePath() : this.credentialTemplate;
+        return target === null || templateRefersToVariable(target, this.getWorkingDirectory(), variableName) !== false;
+    }
+
+    /**
      * Refuses the run when the template does not DECLARE the variable a credential
      * is about to be injected into (#332).
      *
@@ -286,14 +301,22 @@ export abstract class BasePackerCommandHandler {
      *
      * 2. ONLY A DEFINITE ANSWER FAILS. exit 0 with the variable absent is a real
      *    "not declared" and fails closed. A non-zero exit means inspect could not
-     *    read the template at all (legacy JSON, a syntax error, a path it cannot
-     *    resolve) -- that is "could not determine", and warning is the honest
+     *    read the template at all (a syntax error, a path it cannot resolve)
+     *    -- that is "could not determine", and warning is the honest
      *    response. Failing there would break working pipelines over a probe, and
      *    the threat being addressed is operator misconfiguration: the template
      *    author IS the operator, so this is not an attacker-controlled input.
+     *
+     * A legacy JSON template is different again: inspect reads it and exits 0, but such
+     * a template never sees PKR_VAR_ as a variable. It has to read the environment
+     * itself with the `env` function, so that is what is looked for (#578).
      */
     protected async assertTemplateDeclaresVariable(variableName: string, credentialDescription: string): Promise<void> {
-        const templatePath = this.getTemplatePath();
+        const templatePath = this.credentialTemplate === undefined ? this.getTemplatePath() : this.credentialTemplate;
+        if (templatePath === null) {
+            tasks.warning(`Could not tell which template the 'custom' command uses, so it was not possible to confirm that it declares 'variable "${variableName}"'. If it does not, Packer will silently ignore the ${credentialDescription} and the build may authenticate as an unintended identity. Put the template path last in commandOptions to have it checked.`);
+            return;
+        }
         const tool = this.packerToolHandler.createToolRunner();
         tool.arg('inspect');
         tool.arg(templatePath);
@@ -320,6 +343,14 @@ export abstract class BasePackerCommandHandler {
 
         if (code !== 0) {
             tasks.warning(`Could not read variable declarations from '${templatePath}' (packer inspect exited ${code}), so it was not possible to confirm the template declares 'variable "${variableName}"'. If it does not, Packer will silently ignore the ${credentialDescription} and the build may authenticate as an unintended identity.`);
+            return;
+        }
+
+        if (/^Packer Inspect: JSON mode/m.test(stdout)) {
+            const readsIt = fileContains(templatePath, this.getWorkingDirectory(), `PKR_VAR_${variableName}`);
+            if (readsIt === false) {
+                throw new Error(`The legacy JSON template at '${templatePath}' never reads PKR_VAR_${variableName}, so Packer would discard the ${credentialDescription} this task injects and the build could authenticate as the agent's own identity instead of the service connection. Read it through a user variable, "${variableName}": "{{env \`PKR_VAR_${variableName}\`}}", and use that in the builder, or convert the template with the hcl2_upgrade command.`);
+            }
             return;
         }
 
@@ -744,6 +775,8 @@ export abstract class BasePackerCommandHandler {
         // an operator's template path (if any) arrives inside commandOptions via
         // tool.line(). Any `-var` the provider contributes must precede it, for
         // the same reason the other three place it before getTemplatePath().
+        const target = lastArgument(`${customCommand} ${readUrlInput("commandOptions") || ''}`);
+        this.credentialTemplate = target && fs.existsSync(path.resolve(command.workingDirectory || '.', target)) ? target : null;
         await this.handleProvider(command);
         this.applyProviderVarArgs(tool);
 

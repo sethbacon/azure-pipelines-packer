@@ -6,6 +6,7 @@ import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
 import './ProxyParityL0';
 import './TemplateReferencesL0';
 import './PassthroughEnvClassificationL0';
+import './TemplateProbeTargetL0';
 import './RoleSessionNameManifestL0';
 import './DocsTaskNamesL0';
 import './SecureFileLoaderL0';
@@ -506,6 +507,14 @@ describe('PackerTask Test Suite', function () {
             assert.ok(tr.succeeded, 'the fix command should succeed');
             assert.ok(tr.stdout.includes('variable=fixFilePath'), 'fixFilePath output variable should be set');
         }, tr);
+    });
+
+    it('deletes the secure var file when its download fails part-way (#577)', async () => {
+        const tr = new ttm.MockTestRunner(path.join(__dirname, 'SecureVarsDownloadFailureStillDeletes.js'));
+        await tr.runAsync();
+        assert.ok(tr.failed, 'the step must fail');
+        assert.ok(tr.stdout.includes('connection lost'), tr.stdout);
+        assert.ok(tr.stdout.includes('SECUREFILE_DELETED:secure-file-id-partial'), tr.stdout);
     });
 
     it('BuildSecureVarsFileCleanup', async () => {

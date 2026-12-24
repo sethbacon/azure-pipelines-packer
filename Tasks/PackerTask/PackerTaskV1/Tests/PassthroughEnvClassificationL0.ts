@@ -179,6 +179,20 @@ describe('passthrough environmentVariables classification (class test #187/#207)
         assert.strictEqual(process.env['PATH'], ambientPath, 'PATH must be left exactly as it was; the malicious passthrough must never be applied');
     });
 
+    it('never prints or applies the body of a pasted multi-line secret (#577)', () => {
+        const body = ['MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'c2VjcmV0LWtleS1tYXRlcmlhbA==', 'c2VjcmV0LWtleS1tYXRlcmlhMTI='];
+        t.getInput = (name: string) => (name === 'environmentVariables' ? ['SSH_KEY=begin', ...body, 'PKR_VAR_my-name=ok'].join('\n') : undefined);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- protected member under test
+        (new PackerCommandHandlerNone() as any).applyEnvironmentVariables();
+        assert.strictEqual(warnings.length, 3, JSON.stringify(warnings));
+        assert.match(warnings[0], /line 2 .*32 characters/);
+        assert.match(warnings[1], /line 3 /);
+        assert.match(warnings[2], /line 4 /);
+        for (const line of body) assert.ok(!warnings.join().includes(line.slice(0, 12)), 'key material in the log');
+        assert.strictEqual(process.env['c2VjcmV0LWtleS1tYXRlcmlhbA'], undefined);
+        assert.strictEqual(process.env['PKR_VAR_my-name'], 'ok');
+    });
+
     it('never promises an overwrite it cannot deliver (#207)', () => {
         t.getInput = (name: string) => (name === 'environmentVariables' ? 'AWS_REGION=eu-west-1' : undefined);
         const handler = new PackerCommandHandlerNone();

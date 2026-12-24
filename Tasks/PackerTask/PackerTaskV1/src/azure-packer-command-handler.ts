@@ -63,6 +63,16 @@ const ARM_WHOLESALE_CLEAR = [
 const ARM_METADATA_URL_ENV = 'ARM_METADATA_URL';
 
 /**
+ * The service connection's cloud, in the plugin's own names for `cloud_environment_name`.
+ * It rejects the Azure DevOps names, so they cannot be passed through (#578).
+ */
+const CLOUD_ENVIRONMENT_NAMES: ReadonlyMap<string, string> = new Map([
+    ['azurecloud', 'Public'],
+    ['azureusgovernment', 'USGovernment'],
+    ['azurechinacloud', 'China'],
+]);
+
+/**
  * Injects Azure credentials for the packer-plugin-azure builders as
  * PKR_VAR_arm_* Packer variables, matching the authorization scheme of the
  * Azure Resource Manager service connection: Workload Identity Federation
@@ -112,6 +122,7 @@ export class PackerCommandHandlerAzureRM extends BasePackerCommandHandler {
         }
 
         neutralizeEnvironmentVariables([...ARM_WHOLESALE_CLEAR, ARM_METADATA_URL_ENV], "Azure");
+        this.injectCloudEnvironment(serviceConnectionID);
 
         switch (authorizationScheme) {
             case AuthorizationScheme.ManagedServiceIdentity:
@@ -198,6 +209,26 @@ export class PackerCommandHandlerAzureRM extends BasePackerCommandHandler {
         }
 
         tasks.debug("Finished setting up Azure provider for authorization scheme: " + authorizationScheme + ".");
+    }
+
+    /**
+     * packer-plugin-azure uses public Azure unless the template says otherwise, so a
+     * Government or China connection has to tell the template which cloud it is for.
+     */
+    // @credential-exempt: selects the cloud, not an identity, and is called after the wholesale clear.
+    private injectCloudEnvironment(serviceConnectionID: string): void {
+        // @credential-exempt: optional; an absent or unknown cloud keeps the plugin's default.
+        const connectionCloud = tasks.getEndpointDataParameter(serviceConnectionID, "environment", true);
+        if (!connectionCloud) return;
+        const cloud = CLOUD_ENVIRONMENT_NAMES.get(connectionCloud.toLowerCase());
+        if (!cloud) {
+            tasks.warning(`Service connection '${serviceConnectionID}' is for the cloud '${connectionCloud}', which packer-plugin-azure has no name for. The build will use public Azure unless the template sets cloud_environment_name or metadata_host.`);
+            return;
+        }
+        EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_arm_cloud_environment_name", cloud);
+        if (cloud !== 'Public' && !this.templateMayReferTo('arm_cloud_environment_name')) {
+            tasks.warning(`Service connection '${serviceConnectionID}' is for ${connectionCloud}, but the template does not use var.arm_cloud_environment_name. Unless it sets cloud_environment_name itself, the build signs in to public Azure and fails. Declare the variable and set cloud_environment_name = var.arm_cloud_environment_name in the azure-arm source.`);
+        }
     }
 
     private mapAuthorizationScheme(authorizationScheme: string | undefined, serviceConnectionID: string): AuthorizationScheme {

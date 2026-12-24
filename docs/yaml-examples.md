@@ -172,7 +172,11 @@ source "azure-arm" "ubuntu" {
 }
 ```
 
-For **Managed Identity**, the task injects only `PKR_VAR_arm_subscription_id`. Use the same template as above: declare `arm_tenant_id`/`arm_client_jwt`/`arm_client_secret` with `default = ""` **and wire them into the `azure-arm` source block**. While they are empty, `packer-plugin-azure` uses the VM's managed identity.
+For a connection to **Azure Government or Azure China**, also declare `arm_cloud_environment_name` with `default = "Public"` and set `cloud_environment_name = var.arm_cloud_environment_name` in the source block. The task fills it in from the service connection. Without it the plugin signs in to public Azure and fails.
+
+A **legacy JSON** template does not receive these as variables. Read each one through the `env` function, for example `"arm_client_jwt": "{{env `PKR_VAR_arm_client_jwt`}}"`; the task refuses a JSON template that never reads the credential.
+
+For **Managed Identity**, the task injects only the subscription and cloud variables. Use the same template as above: declare `arm_tenant_id`/`arm_client_jwt`/`arm_client_secret` with `default = ""` **and wire them into the `azure-arm` source block**. While they are empty, `packer-plugin-azure` uses the VM's managed identity.
 
 > **Declare the variables and wire them.** If the service connection is later changed to workload identity federation or a service principal, a template that does not use the injected credential signs in as the agent VM's managed identity instead of failing (#332). There are two ways to get there, and the task handles them differently:
 >

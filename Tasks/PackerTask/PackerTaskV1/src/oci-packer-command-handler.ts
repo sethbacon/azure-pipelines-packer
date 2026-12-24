@@ -1,11 +1,12 @@
 import tasks = require('azure-pipelines-task-lib/task');
 import { PackerAuthorizationCommandInitializer } from './packer-commands';
 import { BasePackerCommandHandler } from './base-packer-command-handler';
-import { EnvironmentVariableHelper, exchangeOidcForUpst, generateIdToken, maskSecretLines, validateIdentityDomainUrl, readUrlInput } from '@4cloudguru/pipeline-task-ado';
+import { EnvironmentVariableHelper, exchangeOidcForUpst, generateIdToken, maskSecretLines, readSecretEndpointDataParameter, validateIdentityDomainUrl, readUrlInput } from '@4cloudguru/pipeline-task-ado';
 import { normalizePem } from '@4cloudguru/pipeline-task-core';
 import crypto = require('crypto');
 import os = require('os');
 import path = require('path');
+import { randomUUID } from 'crypto';
 import {
     assertIdentityValue,
     FINGERPRINT_PATTERN,
@@ -62,8 +63,13 @@ const OCI_COMPETING_CREDENTIAL_ENV = [
  * that would hard-fail every existing OCI pipeline. Templates that do
  * declare the variable get the defense; the rest keep the field-level
  * guards, which are what actually prevent substitution today.
+ *
+ * The name is random and under the agent's own temp directory: with a fixed name in a
+ * shared /tmp, another local account could create the file (#577).
  */
-const OCI_ACCESS_CFG_FILE_DISABLED = path.join(os.tmpdir(), '.packer-task-oci-access-cfg-file-intentionally-absent');
+function absentAccessCfgFile(): string {
+    return path.join(tasks.getVariable('Agent.TempDirectory') || os.tmpdir(), `oci-access-cfg-file-intentionally-absent-${randomUUID()}`);
+}
 
 /**
  * The API-key branch's own PKR_VAR_* selectors, cleared by the WIF branch.
@@ -108,17 +114,17 @@ const OCI_WIF_VAR_ENV = [
  * connection configured in which this is true, so clearing it can only turn a
  * confusing failure into a working build.
  *
- * Note the deliberate asymmetry with PKR_VAR_oci_pass_phrase, which is in
- * OCI_API_KEY_VAR_ENV and so is cleared by WIF only. WIF must clear it (its
- * ephemeral key is unencrypted PKCS#8 and the plugin hands the passphrase to
- * ConfigurationProviderFromFileWithProfile, config.go:272). The API-key branch
- * must NOT: the OCI service connection has no passphrase field, making this
- * variable the only channel for an encrypted service-connection key. The
- * symmetry is tempting and would break that configuration.
  */
 const OCI_AUTH_MODE_VAR_ENV = [
     'PKR_VAR_oci_use_instance_principals',
 ] as const;
+
+/**
+ * Cleared by the API-key branch as well as by WIF (through OCI_API_KEY_VAR_ENV).
+ * Both write an unencrypted key: the service connection has no passphrase field, and
+ * writeKeyFile() refuses an encrypted one, so an inherited passphrase can only be stale.
+ */
+const OCI_PASS_PHRASE_ENV = 'PKR_VAR_oci_pass_phrase';
 
 /**
  * Injects OCI credentials for the packer-plugin-oracle (oracle-oci) builder
@@ -144,6 +150,9 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
         // Mirrors gcp-packer-command-handler.ts and the terraform extension's
         // getPrivateKeyFilePath().
         maskSecretLines(privateKey);
+        if (/BEGIN ENCRYPTED PRIVATE KEY|Proc-Type:\s*4\s*,\s*ENCRYPTED/.test(privateKey)) {
+            throw new Error("The private key in the OCI service connection is protected by a passphrase, which is not supported because the connection has no field for it. Store an unencrypted copy of the key ('openssl pkcs8 -topk8 -nocrypt -in key.pem' writes one), or use Workload Identity Federation, which stores no key.");
+        }
         const normalized = normalizePem(privateKey);
         // setSecret masks exact substrings within a single log line. normalizePem
         // rewrites the key to a byte-different LF-wrapped form — the form actually
@@ -198,6 +207,11 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
         // Fail closed like the API-key path rather than requesting an OIDC token
         // for an empty service connection id.
         const wifServiceName = requireServiceConnection(command.serviceProviderName, 'OCI', 'environmentServiceNameOCI', 'for Workload Identity Federation');
+
+        // Called for its effect: a connection made before the key moved under the auth
+        // scheme still delivers it as ENDPOINT_DATA_*, which Packer would inherit in
+        // clear. This masks and removes it, although this branch never uses it (#577).
+        readSecretEndpointDataParameter(wifServiceName, "privateKey");
 
         const oidcToken = await generateIdToken(wifServiceName);
         tasks.setSecret(oidcToken);
@@ -285,7 +299,7 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
         const fingerprint = requireIdentityField(serviceName, "fingerprint", { source: 'data', pattern: FINGERPRINT_PATTERN, description: 'key fingerprint' });
 
         neutralizeEnvironmentVariables(
-            [...OCI_COMPETING_CREDENTIAL_ENV, ...OCI_WIF_VAR_ENV, ...OCI_AUTH_MODE_VAR_ENV],
+            [...OCI_COMPETING_CREDENTIAL_ENV, ...OCI_WIF_VAR_ENV, ...OCI_AUTH_MODE_VAR_ENV, OCI_PASS_PHRASE_ENV],
             "OCI API key");
         // @credential-exempt: the OCI API-key branch cannot be pre-flighted the way
         // Azure is (#332), because there is no single variable whose absence proves
@@ -296,12 +310,12 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
         // provider, making a dropped PKR_VAR_ a loss of defense-in-depth rather than
         // a live substitution. The residual -- an ambient ~/.oci/config being read as
         // a second provider when the template declares none of these -- is already
-        // stated in the OCI_ACCESS_CFG_FILE_DISABLED comment above and in #391.
+        // stated in the absentAccessCfgFile() comment above and in #391.
         EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_tenancy_ocid", tenancyOcid, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_user_ocid", userOcid, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_region", region);
         EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_fingerprint", fingerprint, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_key_file", keyFilePath, false, true);
-        EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_access_cfg_file", OCI_ACCESS_CFG_FILE_DISABLED, false, true);
+        EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_access_cfg_file", absentAccessCfgFile(), false, true);
     }
 }

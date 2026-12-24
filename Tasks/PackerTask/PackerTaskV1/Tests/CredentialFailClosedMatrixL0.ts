@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { execFileSync } from 'child_process';
 import { sharedGate } from './shared-gate';
 import tasks = require('azure-pipelines-task-lib/task');
@@ -84,6 +85,7 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
 
     let active: Fixture = {};
     const touchedEnv = new Set<string>();
+    let tokensMinted = 0;
 
     function install(fixture: Fixture): void {
         active = fixture;
@@ -125,7 +127,8 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
             if (!optional && !v) throw new Error('LIB_EndpointNotExist');
             return v;
         };
-        itg.generateIdToken = async () => 'mock-oidc-jwt-for-matrix';
+        tokensMinted = 0;
+        itg.generateIdToken = async () => { tokensMinted += 1; return 'mock-oidc-jwt-for-matrix'; };
         // The OCI WIF branch has a SECOND network hop. Stubbed for the same
         // reason as generateIdToken: this matrix is about the credential guards,
         // and an unstubbed exchange would make every OCI WIF row fail on a real
@@ -441,6 +444,117 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
         });
     }
 
+    // --- #577 / #578 ---------------------------------------------------------
+
+    const INVALID_WIF_INPUTS: Array<[handler: string, input: string]> = [
+        ['aws', 'awsRoleArn'], ['aws', 'awsRegion'], ['aws', 'awsSessionName'],
+        ['gcp', 'gcpProjectNumber'], ['gcp', 'gcpWorkloadIdentityPoolId'],
+        ['gcp', 'gcpWorkloadIdentityProviderId'], ['gcp', 'gcpServiceAccountEmail'],
+        ['oci', 'ociWifTenancyOcid'], ['oci', 'ociWifRegion'], ['oci', 'ociWifClientId'],
+    ];
+    for (const [handler, input] of INVALID_WIF_INPUTS) {
+        it(`requests no token when ${handler} input ${input} is invalid`, async () => {
+            await assert.rejects(() => run(handler, malformed(`${handler}.WorkloadIdentityFederation`, 'inputs', input)));
+            assert.strictEqual(tokensMinted, 0);
+        });
+    }
+
+    it('takes the AWS WIF region from the connection when the input is blank', async () => {
+        const fixture = without('aws.WorkloadIdentityFederation', 'inputs', 'awsRegion');
+        fixture.auth = { region: 'eu-west-1' };
+        await run('aws', fixture);
+        assert.strictEqual(process.env['AWS_REGION'], 'eu-west-1');
+    });
+
+    for (const [email, accepted] of [
+        ['123456789012-compute@developer.gserviceaccount.com', true],
+        ['packer@my-project.example.com.iam.gserviceaccount.com', true],
+        ['packer@example.iam.gserviceaccount.com/x', false],
+        ['packer@my-project..iam.gserviceaccount.com', false],
+        ['packer@developer.gserviceaccount.com', false],
+        ['packer@example.iam.gserviceaccount.com.example.net', false],
+    ] as Array<[string, boolean]>) {
+        it(`${accepted ? 'accepts' : 'refuses'} the GCP service account ${email}`, async () => {
+            const fixture = clone(COMPLETE['gcp.WorkloadIdentityFederation']);
+            fixture.inputs!.gcpServiceAccountEmail = email;
+            if (accepted) await run('gcp', fixture);
+            else await assert.rejects(() => run('gcp', fixture), /GCP service account email/);
+        });
+    }
+
+    for (const [username, accepted] of [
+        ['CORP\\svc-packer', true], ['CORP\\\\svc-packer', false], ['\\svc-packer', false],
+        ['CORP\\', false], ['CORP\\svc${x}', false], ['CORP\\svc"x', false],
+    ] as Array<[string, boolean]>) {
+        it(`${accepted ? 'accepts' : 'refuses'} the vSphere user name ${username}`, async () => {
+            const fixture = clone(COMPLETE['vsphere.static']);
+            fixture.auth!.username = username;
+            if (!accepted) return assert.rejects(() => run('vsphere', fixture));
+            await run('vsphere', fixture);
+            assert.strictEqual(process.env['PKR_VAR_vsphere_user'], username);
+        });
+    }
+
+    it('explains that an OCI key with a passphrase is not supported', async () => {
+        const encrypted = (type: 'pkcs1' | 'pkcs8') => crypto.createPrivateKey(REAL_PEM as string)
+            .export({ type, format: 'pem', cipher: 'aes-256-cbc', passphrase: 'pp' } as crypto.KeyExportOptions<'pem'>) as string;
+        for (const type of ['pkcs1', 'pkcs8'] as const) {
+            const fixture = clone(COMPLETE['oci.static']);
+            fixture.data!.privateKey = encrypted(type);
+            await assert.rejects(() => run('oci', fixture), /protected by a passphrase, which is not supported/, type);
+        }
+    });
+
+    it('removes a stored OCI key from the environment on the WIF branch', async () => {
+        const fixture = clone(COMPLETE['oci.WorkloadIdentityFederation']);
+        fixture.data = { privateKey: 'legacy-key-material' };
+        await run('oci', fixture);
+        assert.strictEqual(process.env['ENDPOINT_DATA_OCI_PRIVATEKEY'], undefined);
+    });
+
+    it('uses a different access_cfg_file path under the agent temp directory for each run', async () => {
+        const seen = new Set<string>();
+        for (let i = 0; i < 2; i++) {
+            const fixture = clone(COMPLETE['oci.static']);
+            fixture.vars = { 'Agent.TempDirectory': fs.realpathSync(os.tmpdir()) };
+            await run('oci', fixture);
+            const pinned = process.env['PKR_VAR_oci_access_cfg_file']!;
+            assert.strictEqual(path.dirname(pinned), fs.realpathSync(os.tmpdir()));
+            seen.add(pinned);
+        }
+        assert.strictEqual(seen.size, 2);
+    });
+
+    for (const [environment, expected, warns] of [
+        ['AzureCloud', 'Public', false], ['AzureUSGovernment', 'USGovernment', true],
+        ['AzureChinaCloud', 'China', true], ['AzureStack', undefined, true], ['', undefined, false],
+    ] as Array<[string, string | undefined, boolean]>) {
+        it(`passes on the Azure cloud '${environment}'`, async () => {
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azure-cloud-'));
+            try {
+                fs.writeFileSync(path.join(dir, 't.pkr.hcl'), 'source "azure-arm" "a" {}\n');
+                for (const wired of [false, true]) {
+                    if (wired) fs.appendFileSync(path.join(dir, 't.pkr.hcl'), 'locals { c = var.arm_cloud_environment_name }\n');
+                    const fixture = clone(COMPLETE['azure.WorkloadIdentityFederation']);
+                    fixture.data!.environment = environment;
+                    fixture.inputs!.templatePath = dir;
+                    EnvironmentVariableHelper.clearTrackedVariables();
+                    const warnings: string[] = [];
+                    const impl = makeHandler('azure');
+                    install(fixture);
+                    t.warning = (m: string) => { warnings.push(m); };
+                    await impl.handleProvider(new PackerAuthorizationCommandInitializer('build', '', 'AzureRM'));
+                    assert.strictEqual(process.env['PKR_VAR_arm_cloud_environment_name'], expected);
+                    // Wiring the variable settles it, except for a cloud the plugin cannot name.
+                    const expectWarning = warns && (!wired || expected === undefined);
+                    assert.strictEqual(warnings.length, expectWarning ? 1 : 0, JSON.stringify(warnings));
+                }
+            } finally {
+                fs.rmSync(dir, { recursive: true, force: true });
+            }
+        });
+    }
+
     // --- CONTROL ROWS: the guards must accept a complete configuration --------
 
     const ACCEPT_ROWS: Array<{ site: string; handler: string; fixture: () => Fixture }> = [
@@ -522,7 +636,7 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
         },
         {
             site: 'oci.static.competing-credential-env', handler: 'oci', base: 'oci.static',
-            competing: ['OCI_CLI_CONFIG_FILE', 'OCI_CLI_PROFILE', 'OCI_CLI_TENANCY', 'OCI_CLI_KEY_FILE'],
+            competing: ['OCI_CLI_CONFIG_FILE', 'OCI_CLI_PROFILE', 'OCI_CLI_TENANCY', 'OCI_CLI_KEY_FILE', 'PKR_VAR_oci_pass_phrase'],
         },
         {
             site: 'oci.WorkloadIdentityFederation.competing-credential-env', handler: 'oci', base: 'oci.WorkloadIdentityFederation',

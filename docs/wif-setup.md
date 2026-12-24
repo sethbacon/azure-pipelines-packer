@@ -222,6 +222,8 @@ curl -X POST "https://<identity-domain-host>/admin/v1/IdentityPropagationTrusts"
 
 ### 5. Wire the pipeline
 
+Create a **Pipeline OCI for Packer** service connection and leave the private key and the other fields empty. Only the connection's identity is used, so do not store an API key in it.
+
 ```yaml
 - task: PipelinePacker@1
   inputs:

@@ -262,11 +262,11 @@
                             {
                                 "id": "privatekey",
                                 "name": "Private key",
-                                "description": "The OCI secret private key",
+                                "description": "The OCI secret private key. It must not have a passphrase. Required for API key auth. For Workload Identity Federation (OIDC), leave it empty - this field is ignored at runtime.",
                                 "inputMode": "passwordbox",
                                 "isConfidential": true,
                                 "validation": {
-                                    "isRequired": true,
+                                    "isRequired": false,
                                     "dataType": "string"
                                 }
                             }
@@ -277,44 +277,44 @@
                     {
                         "id": "user",
                         "name": "User OCID",
-                        "description": "OCI user OCID",
+                        "description": "OCI user OCID. Required for API key auth. For Workload Identity Federation (OIDC), leave it empty - this field is ignored at runtime.",
                         "inputMode": "textbox",
                         "isConfidential": false,
                         "validation": {
-                            "isRequired": true,
+                            "isRequired": false,
                             "dataType": "string"
                         }
                     },
                     {
                         "id": "tenancy",
                         "name": "Tenancy OCID",
-                        "description": "OCI tenancy OCID",
+                        "description": "OCI tenancy OCID. Required for API key auth. For Workload Identity Federation (OIDC), leave it empty - this field is ignored at runtime.",
                         "inputMode": "textbox",
                         "isConfidential": false,
                         "validation": {
-                            "isRequired": true,
+                            "isRequired": false,
                             "dataType": "string"
                         }
                     },
                     {
                         "id": "region",
                         "name": "Region",
-                        "description": "OCI region",
+                        "description": "OCI region. Required for API key auth. For Workload Identity Federation (OIDC), leave it empty - this field is ignored at runtime.",
                         "inputMode": "textbox",
                         "isConfidential": false,
                         "validation": {
-                            "isRequired": true,
+                            "isRequired": false,
                             "dataType": "string"
                         }
                     },
                     {
                         "id": "fingerprint",
                         "name": "Key fingerprint",
-                        "description": "The OCI private key fingerprint",
+                        "description": "The OCI private key fingerprint. Required for API key auth. For Workload Identity Federation (OIDC), leave it empty - this field is ignored at runtime.",
                         "inputMode": "textbox",
                         "isConfidential": false,
                         "validation": {
-                            "isRequired": true,
+                            "isRequired": false,
                             "dataType": "string"
                         }
                     }

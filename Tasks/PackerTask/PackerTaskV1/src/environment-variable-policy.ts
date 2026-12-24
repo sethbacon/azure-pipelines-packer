@@ -111,19 +111,33 @@ const PROTECTED_ENV_PATTERNS = [
     /^(LD|DYLD)_/i,
 ];
 
+/** `-` and `.` are allowed because Packer variable names can contain dashes (`PKR_VAR_my-name`). */
+const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+
+/**
+ * The last line of a pasted key or certificate: base64 whose padding looks like the `=` of
+ * an assignment. The name pattern alone would accept it and the key material would become a
+ * variable name. Real names of this shape are excluded by asking for a mix of cases and a digit.
+ */
+function looksLikeBase64Tail(line: string): boolean {
+    return /^[A-Za-z0-9+/]+==$/.test(line)
+        || (line.length % 4 === 0 && /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9+/]{23,}=$/.test(line));
+}
+
 /** Sets any user-provided passthrough environment variables (tracked for cleanup). */
 export function applyPassthroughEnvironmentVariables(): void {
     const env = readUrlInput("environmentVariables", false);
     if (!env) return;
-    for (const line of env.split('\n')) {
+    for (const [index, line] of env.split('\n').entries()) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) continue;
         const idx = trimmed.indexOf('=');
-        if (idx <= 0) {
-            tasks.warning(`Ignoring malformed environment variable line (expected key=value): ${trimmed}`);
+        const key = trimmed.substring(0, Math.max(idx, 0)).trim();
+        if (!ENV_NAME_PATTERN.test(key) || looksLikeBase64Tail(trimmed)) {
+            // Never the text itself: this is what the second line of a pasted key looks like (#577).
+            tasks.warning(`Ignoring line ${index + 1} of 'environmentVariables' (${trimmed.length} characters): expected NAME=value, with a name made of letters, digits, '_', '-' and '.'. A value cannot span lines.`);
             continue;
         }
-        const key = trimmed.substring(0, idx).trim();
         const value = trimmed.substring(idx + 1).trim();
         if (IDENTITY_SELECTING_ENV_PATTERNS.some((p) => p.test(key))) {
             throw new Error(`'environmentVariables' sets '${key}', which selects a cloud identity. Credentials must come from a service connection: this task resolves them per provider and masks them, whereas a passthrough value is unmasked and can take precedence over the service connection's own credentials in the provider SDK's resolution order. Remove '${key}' from 'environmentVariables' and configure the service connection instead.`);
