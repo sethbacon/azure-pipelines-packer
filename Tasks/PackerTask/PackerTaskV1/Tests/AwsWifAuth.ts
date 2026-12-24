@@ -23,6 +23,10 @@ process.env['AWS_ACCESS_KEY_ID'] = 'AKIAINHERITEDFROMAGENT';
 process.env['AWS_SECRET_ACCESS_KEY'] = 'inherited-secret-from-agent';
 process.env['AWS_SESSION_TOKEN'] = 'inherited-session-token';
 
+// #571: either of these would send the token minted below to another host.
+process.env['AWS_ENDPOINT_URL'] = 'http://sts.example.net';
+process.env['AWS_ENDPOINT_URL_STS'] = 'http://sts.example.net';
+
 // import = require() (not a hoisted ES import) so azure-pipelines-task-lib/task.js
 // is not required until after every tr.setInput()/process.env assignment above --
 // task.js snapshots the input vault from process.env exactly once per process, on

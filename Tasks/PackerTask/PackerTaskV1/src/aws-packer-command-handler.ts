@@ -38,6 +38,21 @@ const AWS_FEDERATED_CREDENTIAL_ENV = [
 ] as const;
 
 /**
+ * Redirects the STS client. On the WIF branch STS is sent the raw ADO OIDC token,
+ * so an inherited value hands the federated assertion to another host, over plain
+ * http if it says so; there it can be replayed against the real STS while valid
+ * (#571). Same reasoning as the Azure handler's ARM_METADATA_URL.
+ */
+const AWS_STS_ENDPOINT_ENV = 'AWS_ENDPOINT_URL_STS';
+
+/**
+ * The all-services form, which STS also honours. Cleared only on the WIF branch: the
+ * static branch sends no bearer token, only signed requests, and an agent-level
+ * AWS_ENDPOINT_URL is how a local AWS emulator is normally selected there.
+ */
+const AWS_ENDPOINT_ENV = 'AWS_ENDPOINT_URL';
+
+/**
  * Injects AWS credentials for the packer-plugin-amazon builders. Static
  * credentials set AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY; Workload Identity
  * Federation writes an OIDC token file and sets the AWS SDK web-identity vars.
@@ -67,7 +82,7 @@ export class PackerCommandHandlerAWS extends BasePackerCommandHandler {
         const secretAccessKey = requireSecretField(serviceName, "password");
         tasks.setSecret(secretAccessKey);
 
-        neutralizeEnvironmentVariables(AWS_FEDERATED_CREDENTIAL_ENV, "AWS static");
+        neutralizeEnvironmentVariables([...AWS_FEDERATED_CREDENTIAL_ENV, AWS_STS_ENDPOINT_ENV], "AWS static");
         EnvironmentVariableHelper.setEnvironmentVariable("AWS_ACCESS_KEY_ID", accessKeyId, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("AWS_SECRET_ACCESS_KEY", secretAccessKey, true, true);
 
@@ -101,7 +116,7 @@ export class PackerCommandHandlerAWS extends BasePackerCommandHandler {
         // Clear the static keys FIRST: the SDK matches them before the
         // web-identity token file, so leaving an inherited pair in place would
         // silently discard the assertion just written above (#187).
-        neutralizeEnvironmentVariables(AWS_STATIC_CREDENTIAL_ENV, "AWS Workload Identity Federation");
+        neutralizeEnvironmentVariables([...AWS_STATIC_CREDENTIAL_ENV, AWS_ENDPOINT_ENV, AWS_STS_ENDPOINT_ENV], "AWS Workload Identity Federation");
 
         EnvironmentVariableHelper.setEnvironmentVariable("AWS_ROLE_ARN", assertIdentityValue(tasks.getInput("awsRoleArn", true), "Input 'awsRoleArn'"), false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("AWS_WEB_IDENTITY_TOKEN_FILE", tokenFilePath, false, true);

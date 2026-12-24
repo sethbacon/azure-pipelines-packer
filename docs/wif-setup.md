@@ -317,6 +317,10 @@ Three recent hardening changes fail a build that previously ran. Each is listed 
 
 Move the credential to a service connection. `environmentVariables` is for non-secret builder settings.
 
+Names that redirect a credential, or that belong to the agent, are refused in the same way: `AWS_ENDPOINT_URL*` and `AWS_CONFIG_FILE`; `SYSTEM_*`, `AGENT_*`, `ENDPOINT_*`, `INPUT_*`, `SECUREFILE_*`, `VSTS_*` and `BUILD_BUILDID`; `NODE_OPTIONS`, `NODE_TLS_REJECT_UNAUTHORIZED` and `NODE_EXTRA_CA_CERTS`; and `LD_*` / `DYLD_*`. Matching ignores case, because Windows does. For a custom AWS endpoint, set it in the template (`custom_endpoint_ec2`). Other `BUILD_*` names are still accepted.
+
+An `AWS_ENDPOINT_URL_STS` inherited from the agent is cleared with a warning on both AWS schemes, and `AWS_ENDPOINT_URL` on the WIF scheme, because the ADO token is posted to that address.
+
 Names that only *configure* an already-chosen identity (`AWS_REGION`, a non-selector `PKR_VAR_arm_*`, a `*PROXY` setting) still warn rather than fail.
 
 `ARM_*` is also refused. That is not because this task manages it — `packer-plugin-azure` never reads `ARM_*` at all, and no handler here sets one — but because setting it means you have this extension confused with the sibling Terraform extension, and your credential would otherwise sit there doing nothing.

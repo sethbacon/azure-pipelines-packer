@@ -10,7 +10,9 @@ async function run() {
 
         const ok = process.env['AWS_ACCESS_KEY_ID'] === 'AKIATEST'
             && process.env['AWS_SECRET_ACCESS_KEY'] === 'secretkey'
-            && process.env['AWS_REGION'] === 'us-east-1';
+            && process.env['AWS_REGION'] === 'us-east-1'
+            && process.env['AWS_ENDPOINT_URL'] === 'http://localhost:4566'
+            && process.env['AWS_ENDPOINT_URL_STS'] === undefined;
         if (ok) {
             tl.setResult(tl.TaskResult.Succeeded, 'AWS env injected.');
         } else {

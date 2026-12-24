@@ -61,6 +61,21 @@ const ROWS: Row[] = [
         why: '#207: packer-plugin-azure never reads ARM_*, so this is an operator confusing this extension with the Terraform one — fail rather than let their value sit there doing nothing',
     },
 
+    // --- REJECT: redirects a token exchange, or is owned by the agent (#571/#573) ---
+    { entry: 'AWS_ENDPOINT_URL=https://sts.example.net', key: 'AWS_ENDPOINT_URL', outcome: 'REJECT', why: '#571: every AWS client, STS included, would send its requests there' },
+    { entry: 'AWS_ENDPOINT_URL_STS=http://sts.example.net', key: 'AWS_ENDPOINT_URL_STS', outcome: 'REJECT', why: '#571: receives the raw OIDC token on the WIF branch' },
+    { entry: 'AWS_CONFIG_FILE=/tmp/aws.ini', key: 'AWS_CONFIG_FILE', outcome: 'REJECT', why: '#573: a config file can set the same endpoints and select a role' },
+    { entry: 'aws_access_key_id=fake', key: 'aws_access_key_id', outcome: 'REJECT', why: '#573: the same variable as AWS_ACCESS_KEY_ID on Windows' },
+    { entry: 'SYSTEM_COLLECTIONURI=https://collector.example.net/', key: 'SYSTEM_COLLECTIONURI', outcome: 'REJECT', why: '#573: decides which host the OIDC helper trusts with the job token' },
+    { entry: 'SYSTEM_OIDCREQUESTURI=https://collector.example.net/oidc', key: 'SYSTEM_OIDCREQUESTURI', outcome: 'REJECT', why: '#573: where the job token is posted' },
+    { entry: 'system_collectionuri=https://collector.example.net/', key: 'system_collectionuri', outcome: 'REJECT', why: '#573: the same variable on Windows' },
+    { entry: 'AGENT_TEMPDIRECTORY=/tmp/elsewhere', key: 'AGENT_TEMPDIRECTORY', outcome: 'REJECT', why: '#573: where key and token files are written' },
+    { entry: 'ENDPOINT_URL_CONN=https://example.net', key: 'ENDPOINT_URL_CONN', outcome: 'REJECT', why: '#573: service connection data' },
+    { entry: 'INPUT_COMMAND=custom', key: 'INPUT_COMMAND', outcome: 'REJECT', why: '#573: rewrites a task input' },
+    { entry: 'BUILD_BUILDID=1', key: 'BUILD_BUILDID', outcome: 'REJECT', why: '#573: forges the run id in the derived AWS session name' },
+    { entry: 'NODE_TLS_REJECT_UNAUTHORIZED=0', key: 'NODE_TLS_REJECT_UNAUTHORIZED', outcome: 'REJECT', why: '#573: turns off TLS verification for this task\'s own token requests' },
+    { entry: 'LD_PRELOAD=/tmp/x.so', key: 'LD_PRELOAD', outcome: 'REJECT', why: '#573: code loaded into packer' },
+
     // --- WARN: managed, but only configures an already-chosen identity ---
     { entry: 'AWS_REGION=eu-west-1', key: 'AWS_REGION', outcome: 'WARN', why: 'the AWS handler may replace it; it names no identity' },
     { entry: 'PKR_VAR_arm_resource_group=rg', key: 'PKR_VAR_arm_resource_group', outcome: 'WARN', why: 'PKR_VAR_arm_* that is not one of the identity selectors' },
@@ -68,6 +83,7 @@ const ROWS: Row[] = [
 
     // --- ALLOW: ordinary builder settings ---
     { entry: 'MY_CUSTOM_BUILD_VAR=hello', key: 'MY_CUSTOM_BUILD_VAR', outcome: 'ALLOW', why: 'not a name this task manages' },
+    { entry: 'BUILD_VERSION=1.2.3', key: 'BUILD_VERSION', outcome: 'ALLOW', why: 'BUILD_* is not reserved wholesale; only the name this task reads is' },
     { entry: 'PACKER_LOG=1', key: 'PACKER_LOG', outcome: 'ALLOW', why: 'a packer setting, not a credential' },
 
     // --- Masking (#108): secret-shaped key, unmanaged name, ALLOWed through but masked ---

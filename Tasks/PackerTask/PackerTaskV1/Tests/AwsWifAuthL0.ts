@@ -21,6 +21,9 @@ async function run() {
             && process.env['AWS_ACCESS_KEY_ID'] === undefined
             && process.env['AWS_SECRET_ACCESS_KEY'] === undefined
             && process.env['AWS_SESSION_TOKEN'] === undefined
+            // #571: the STS client cannot be redirected.
+            && process.env['AWS_ENDPOINT_URL'] === undefined
+            && process.env['AWS_ENDPOINT_URL_STS'] === undefined
             && tokenFileExists
             && tokenContents === 'mock-aws-oidc-jwt-12345';
         if (ok) {
@@ -33,6 +36,8 @@ async function run() {
                 staticAccessKey: process.env['AWS_ACCESS_KEY_ID'],
                 staticSecretKey: process.env['AWS_SECRET_ACCESS_KEY'],
                 sessionToken: process.env['AWS_SESSION_TOKEN'],
+                endpoint: process.env['AWS_ENDPOINT_URL'],
+                stsEndpoint: process.env['AWS_ENDPOINT_URL_STS'],
                 tokenFileExists
             }));
         }
