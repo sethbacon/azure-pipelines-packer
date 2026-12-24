@@ -111,3 +111,29 @@ updates:
       npm-dependencies:
         patterns:
           - '*'
+
+  # npm — tfx-cli for the Marketplace publish job
+  - package-ecosystem: "npm"
+    directory: "/.github/marketplace-publish"
+    schedule:
+      interval: "weekly"
+      day: monday
+      time: "09:00"
+      timezone: UTC
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-type: "direct"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      # Same pin as the root package.json, for the same reason.
+      - dependency-name: "tfx-cli"
+        versions: [">=0.23.3"]
+    groups:
+      npm-dependencies:
+        patterns:
+          - '*'
