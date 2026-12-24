@@ -104,7 +104,7 @@ describe('HCP Packer registry credentials (#584)', function () {
     }
 
     it('are set before the provider, which may run `packer inspect` on the template', () => {
-        const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'base-packer-command-handler.ts'), 'utf8');
+        const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'base-packer-command-handler.ts'), 'utf8').replace(/\r\n/g, '\n');
         const calls = source.match(/^.*\n.*await this\.handleProvider\(command\);$/gm) ?? [];
         assert.strictEqual(calls.length, 4);
         for (const call of calls) assert.match(call, /^\s*applyHcpRegistryCredentials\(\);\n/);
