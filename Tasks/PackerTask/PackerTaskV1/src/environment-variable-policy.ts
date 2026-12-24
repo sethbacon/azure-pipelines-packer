@@ -33,7 +33,9 @@ import { EnvironmentVariableHelper, readUrlInput } from '@4cloudguru/pipeline-ta
  * credential would silently do nothing.
  */
 const MANAGED_ENV_PATTERNS = [
-    /^AWS_/i, /^GOOGLE_/i, /^PKR_VAR_oci_/i, /^PKR_VAR_vsphere_/i, /^PKR_VAR_arm_/i, /PROXY$/i
+    /^AWS_/i, /^GOOGLE_/i, /^PKR_VAR_oci_/i, /^PKR_VAR_vsphere_/i, /^PKR_VAR_arm_/i, /PROXY$/i,
+    // Not all of HCP_*: HCP_PACKER_BUCKET_NAME and its like are ordinary settings (#584).
+    /^HCP_(CLIENT_ID|CLIENT_SECRET|PROJECT_ID|CRED_FILE)$/i
 ];
 
 /**
@@ -83,6 +85,8 @@ const IDENTITY_SELECTING_ENV_PATTERNS = [
     /^PKR_VAR_vsphere_(server|user|password|insecure_connection)$/i,
     /^OCI_CLI_/i,
     /^ARM_/i,
+    // Where the HCP client secret is sent, and whether TLS is verified on the way (#584).
+    /^HCP_(AUTH_URL|AUTH_TLS|API_ADDRESS|API_HOST|API_TLS)$/i,
     // applyEnvironmentVariables() runs before any command dispatch, and every
     // dispatched command resolves its packer binary via packer.ts's
     // createToolRunner() -> tasks.which("packer", true), which searches

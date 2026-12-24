@@ -58,7 +58,7 @@ npm run package:dev
 
 ## Service connections
 
-Azure builds use the built-in **Azure Resource Manager** service connection. AWS, GCP, OCI, and vSphere builds use service-connection types defined by this extension (`Pipeline AWS for Packer`, `Pipeline GCP for Packer`, `Pipeline OCI for Packer`, `Pipeline vSphere for Packer`). The extension is fully standalone and does not depend on the Terraform extension.
+Azure builds use the built-in **Azure Resource Manager** service connection. AWS, GCP, OCI, and vSphere builds use service-connection types defined by this extension (`Pipeline AWS for Packer`, `Pipeline GCP for Packer`, `Pipeline OCI for Packer`, `Pipeline vSphere for Packer`). A `Pipeline HCP for Packer` connection can be added to any of them, so that Packer pushes build metadata to an [HCP Packer registry](docs/yaml-examples.md#build-with-hcp-packer). The extension is fully standalone and does not depend on the Terraform extension.
 
 ## License
 
