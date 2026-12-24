@@ -62,6 +62,8 @@ Points at a [terraform-registry-backend](https://github.com/sethbacon/terraform-
     registryMirrorName: 'packer'
     # Optional. Same shape as mirrorAllowedHosts, applied to the storage host the
     # registry hands the download off to (and to every redirect hop from it).
+    # Add the registry's own host if it serves the files itself, or if it is on a
+    # private address.
     registryAllowedHosts: '*.s3.amazonaws.com'
 ```
 

@@ -64,6 +64,72 @@ function classifyExpiry(expirationTime, now) {
     return { verdict: 'ok', daysLeft, message: `Embedded key valid until ${on} (${daysLeft} day(s) away).` };
 }
 
+const SIGN_DATA = 2; // the "may sign data" key flag, RFC 9580 section 5.2.3.29
+
+const newestFirst = (signatures) => [...signatures].sort((a, b) => b.created - a.created);
+const canSign = (subkey) => subkey.bindingSignatures.some((s) => s.keyFlags && (s.keyFlags[0] & SIGN_DATA));
+const madeAt = (signature) => signature.created.toISOString().slice(0, 10);
+/** Signatures in `published` that `embedded` does not carry, compared by when they were made. */
+const missingFrom = (embedded, published) =>
+    newestFirst(published).filter((p) => !embedded.some((e) => e.created.getTime() === p.created.getTime()));
+
+/**
+ * What HashiCorp has published that the embedded key does not know about.
+ *
+ * The primary fingerprint alone cannot answer that: it stays the same when the key is
+ * re-certified, gets a new signing subkey or is revoked, and HashiCorp signs with a
+ * subkey (#579). A revocation the embedded key already carries is not reported, because
+ * OpenPGP.js then refuses the signatures itself.
+ *
+ * @returns {string[]} one message per problem; empty when the embedded key is current.
+ */
+function findKeyProblems(embeddedKey, publishedKey) {
+    if (embeddedKey.getFingerprint() !== publishedKey.getFingerprint()) {
+        return ['the published key has a different primary fingerprint'];
+    }
+    const problems = [];
+    if (missingFrom(embeddedKey.revocationSignatures, publishedKey.revocationSignatures).length > 0) {
+        problems.push('the published primary key is REVOKED; the embedded copy still trusts it');
+    }
+    const certifications = (key) => key.users.flatMap((user) => user.selfCertifications);
+    for (const s of missingFrom(certifications(embeddedKey), certifications(publishedKey))) {
+        problems.push(`the published key was re-certified on ${madeAt(s)}; the embedded copy lacks that certification`);
+    }
+    for (const subkey of publishedKey.subkeys.filter(canSign)) {
+        const id = subkey.getFingerprint();
+        const known = embeddedKey.subkeys.find((s) => s.getFingerprint() === id);
+        if (!known) {
+            if (subkey.revocationSignatures.length === 0) problems.push(`the published signing subkey ${id} is not embedded`);
+            continue;
+        }
+        if (missingFrom(known.revocationSignatures, subkey.revocationSignatures).length > 0) {
+            problems.push(`the published signing subkey ${id} is REVOKED; the embedded copy still trusts it`);
+        }
+        for (const s of missingFrom(known.bindingSignatures, subkey.bindingSignatures)) {
+            problems.push(`the signing subkey ${id} was re-bound on ${madeAt(s)}; the embedded copy lacks that binding`);
+        }
+    }
+    return problems;
+}
+
+/**
+ * The soonest expiry that would break verification: the primary key's or that of the
+ * subkey that signs. A key with no usable signing key left gives NaN, which
+ * classifyExpiry() treats as a failure.
+ */
+async function getEffectiveExpiry(key, date = new Date()) {
+    let signingKey;
+    try {
+        signingKey = await key.getSigningKey(undefined, date);
+    } catch {
+        return NaN;
+    }
+    const times = [await key.getExpirationTime(), await signingKey.getExpirationTime()]
+        .map((t) => (t === null || t === undefined ? NaN : Number(t)));
+    const soonest = Math.min(...times);
+    return soonest === Infinity ? Infinity : new Date(soonest);
+}
+
 async function main() {
     const response = await fetch(PUBLISHED_KEY_URL);
     if (!response.ok) {
@@ -80,20 +146,21 @@ async function main() {
     console.log(`Embedded key fingerprint:  ${embeddedFingerprint}`);
     console.log(`Published key fingerprint: ${publishedFingerprint}`);
 
-    if (embeddedFingerprint !== publishedFingerprint) {
+    const problems = findKeyProblems(embeddedKey, publishedKey);
+    if (problems.length > 0) {
         console.error(
-            `\nHashiCorp's published GPG key (${PUBLISHED_KEY_URL}) no longer matches the ` +
-            `key embedded in src/hashicorp-gpg-key.ts. Update HASHICORP_GPG_PUBLIC_KEY with ` +
-            `the new key from the URL above.`
+            `\nThe key embedded in src/hashicorp-gpg-key.ts is behind the one HashiCorp publishes (${PUBLISHED_KEY_URL}):\n` +
+            problems.map((p) => `  - ${p}`).join('\n') +
+            `\nUpdate HASHICORP_GPG_PUBLIC_KEY as described in that file's header.`
         );
         process.exit(1);
     }
 
-    console.log('\nEmbedded GPG key matches the currently published HashiCorp key.');
+    console.log('\nEmbedded GPG key carries everything in the currently published HashiCorp key.');
 
     // Currency is two questions, not one: is this still the key HashiCorp
     // publishes (above), and is it still valid (below)?
-    const expiry = classifyExpiry(await embeddedKey.getExpirationTime(), Date.now());
+    const expiry = classifyExpiry(await getEffectiveExpiry(embeddedKey), Date.now());
     if (expiry.verdict === 'fail') {
         console.error(`\n${expiry.message}`);
         process.exit(1);
@@ -106,7 +173,7 @@ async function main() {
     console.log(expiry.message);
 }
 
-module.exports = { classifyExpiry, EXPIRY_FAIL_DAYS, EXPIRY_WARN_DAYS };
+module.exports = { classifyExpiry, findKeyProblems, getEffectiveExpiry, EXPIRY_FAIL_DAYS, EXPIRY_WARN_DAYS };
 
 // Only run when invoked directly, so requiring this file from a test does not
 // perform a network fetch or call process.exit.

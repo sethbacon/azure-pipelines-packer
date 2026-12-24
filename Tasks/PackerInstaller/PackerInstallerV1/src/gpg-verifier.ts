@@ -17,6 +17,7 @@ import tasks = require('azure-pipelines-task-lib/task');
 import { verifyDetached } from '@4cloudguru/pipeline-task-core/gpg';
 
 import { fetchBufferAllow404 } from './http-client';
+import { fetchFailure } from './fetch-errors';
 import { HASHICORP_GPG_PUBLIC_KEY } from './hashicorp-gpg-key';
 import { VerificationFailure } from '@4cloudguru/pipeline-task-core';
 
@@ -42,7 +43,7 @@ import { VerificationFailure } from '@4cloudguru/pipeline-task-core';
  * - If the signature is invalid, throws (hard fail).
  */
 export async function verifyGpgSignature(sha256SumsContent: string, signatureUrl: string, required: boolean = false): Promise<boolean> {
-    const signatureBytes = await fetchBufferAllow404(signatureUrl);
+    const signatureBytes = await fetchBufferAllow404(signatureUrl).catch(fetchFailure(signatureUrl));
     if (signatureBytes === null) {
         if (required) {
             throw new VerificationFailure(`GPG signature file unavailable (${signatureUrl}) and signature verification is required. Set 'requireGpgSignature' to false to skip.`);

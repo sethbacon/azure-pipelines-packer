@@ -47,7 +47,7 @@
             "defaultValue": "",
             "required": true,
             "visibleRule": "downloadSource = registry",
-            "helpMarkDown": "Base URL of your terraform-registry-backend instance. Must use HTTPS. Example: https://registry.example.com. Note on trust model: this source has no independent signature verification -- integrity rests on the SHA256 the registry itself asserts, delivered over the same TLS session as the archive. requireGpgSignature does not apply here (hidden above). Use downloadSource hashicorp, or a mirror that publishes a signed SHA256SUMS, if you need signature-anchored trust."
+            "helpMarkDown": "Base URL of your terraform-registry-backend instance. Must use HTTPS, without sign-in details in the URL. Example: https://registry.example.com. Note on trust model: this source has no independent signature verification -- integrity rests on the SHA256 the registry itself asserts, delivered over the same TLS session as the archive. requireGpgSignature does not apply here (hidden above). Use downloadSource hashicorp, or a mirror that publishes a signed SHA256SUMS, if you need signature-anchored trust."
         },
         {
             "name": "registryMirrorName",
@@ -65,7 +65,7 @@
             "defaultValue": "",
             "required": false,
             "visibleRule": "downloadSource = registry",
-            "helpMarkDown": "Optional comma- or newline-separated allowlist of the storage hosts the registry may hand the binary download off to. A `*.` prefix matches subdomains only (e.g. `*.s3.amazonaws.com`). The allowlist is enforced on the initial download URL and re-checked on every redirect hop. When empty (default), the registry may name any public host, but a host that is — or resolves to — a loopback, link-local/metadata (169.254.0.0/16), carrier-grade-NAT, or RFC1918/ULA private address is refused; set this to pin a registry that legitimately serves from a private or air-gapped storage host."
+            "helpMarkDown": "Optional comma- or newline-separated allowlist of the storage hosts the registry may hand the binary download off to. A `*.` prefix matches subdomains only (e.g. `*.s3.amazonaws.com`). The allowlist is enforced on the initial download URL and re-checked on every redirect hop. When empty (default), the registry may name any public host, but a host that is — or resolves to — a loopback, link-local/metadata (169.254.0.0/16), carrier-grade-NAT, or RFC1918/ULA private address is refused; set this to pin a registry that legitimately serves from a private or air-gapped storage host. The host in registryUrl does not have to be listed for the registry's own API, unless it is on a private address. List it too if the registry serves the files itself."
         },
         {
             "name": "mirrorBaseUrl",
@@ -74,7 +74,7 @@
             "defaultValue": "",
             "required": true,
             "visibleRule": "downloadSource = mirror",
-            "helpMarkDown": "Base URL of your binary mirror. Must use HTTPS. Must serve files at the same path structure as releases.hashicorp.com/packer. Example: https://artifacts.example.com/hashicorp/packer"
+            "helpMarkDown": "Base URL of your binary mirror. Must use HTTPS, without sign-in details in the URL. Must serve files at the same path structure as releases.hashicorp.com/packer. Example: https://artifacts.example.com/hashicorp/packer"
         },
         {
             "name": "mirrorAllowedHosts",
@@ -109,7 +109,7 @@
             "label": "Fail closed if an unmarked cache entry cannot be re-verified online",
             "defaultValue": "false",
             "required": false,
-            "helpMarkDown": "When enabled, a tool-cache hit that has no usable local integrity hash, or was verified by an earlier job under weaker rules than this one requires, and requires online re-verification (requireChecksum=true) FAILS the task if the configured source cannot be reached to re-verify, instead of degrading to a warning and using the unverified cached binary. Default (false) preserves the availability-first behavior that keeps offline/air-gapped cache reuse working. Enable on shared persistent self-hosted agents where you prefer an availability loss over trusting a cache entry an earlier job may have populated without verification. Has no effect when requireChecksum is false (re-verification is skipped) or on a cache entry whose integrity hash and recorded verification already satisfy this job (checked locally, offline)."
+            "helpMarkDown": "When enabled, a tool-cache hit that has no usable local integrity hash, or was verified by an earlier job under weaker rules than this one requires, and requires online re-verification FAILS the task if the configured source cannot be reached to re-verify, instead of degrading to a warning and using the unverified cached binary. Default (false) preserves the availability-first behavior that keeps offline/air-gapped cache reuse working. Enable on shared persistent self-hosted agents where you prefer an availability loss over trusting a cache entry an earlier job may have populated without verification. Has no effect on a cache entry whose integrity hash and recorded verification already satisfy this job (checked locally, offline), or when every check of the download source is turned off (requireChecksum for a registry, requireChecksum and requireGpgSignature for a mirror), because re-verification is then skipped with a warning."
         },
         {
             "name": "forceOnlineReverification",
@@ -117,7 +117,7 @@
             "label": "Always re-verify a cache hit online, even when its local integrity hash is valid",
             "defaultValue": "false",
             "required": false,
-            "helpMarkDown": "requireOnlineReverification (above) only governs a cache entry whose local integrity hash is missing or whose recorded verification is weaker than this job requires. This input covers the entry it does not: the local hash sidecar lives in the same tool-cache directory as the binary it protects, so it cannot distinguish a genuinely untampered cache from one where both the binary and its sidecar were rewritten together by the same agent-account write access. When enabled, every cache hit is re-downloaded and re-verified against the configured source and compared byte-for-byte to the cached copy, regardless of whether the local hash matches. Default (false) trusts a matching hash without a network round-trip, which is the intended performance benefit of caching at all. Enable on agents where that co-located hash is not an acceptable trust boundary on its own. Has no effect when requireChecksum is false (re-verification is skipped entirely)."
+            "helpMarkDown": "requireOnlineReverification (above) only governs a cache entry whose local integrity hash is missing or whose recorded verification is weaker than this job requires. This input covers the entry it does not: the local hash sidecar lives in the same tool-cache directory as the binary it protects, so it cannot distinguish a genuinely untampered cache from one where both the binary and its sidecar were rewritten together by the same agent-account write access. When enabled, every cache hit is re-downloaded and re-verified against the configured source and compared byte-for-byte to the cached copy, regardless of whether the local hash matches. Default (false) trusts a matching hash without a network round-trip, which is the intended performance benefit of caching at all. Enable on agents where that co-located hash is not an acceptable trust boundary on its own. The task FAILS if the source cannot be reached, whatever requireOnlineReverification says. Has no effect when every check of the download source is turned off (requireChecksum for a registry, requireChecksum and requireGpgSignature for a mirror)."
         }
     ],
     "restrictions": {
@@ -172,12 +172,12 @@
         "Sha256VerificationFailed": "SHA256 verification failed. Expected: %s, Got: %s",
         "ResolvingLatestFromRegistry": "Resolving latest Packer version from registry: %s",
         "ResolvedVersionFromRegistry": "Resolved latest version from registry: %s",
-        "ReverifyingCachedTool": "Cache hit for %s has no usable stored integrity hash (cached before re-verification existed, cached with checksum verification disabled, or the recorded hash is malformed). Re-downloading the release to re-verify the cached executable; set requireChecksum to false to skip this.",
-        "ReverifyingWeakerCachedTool": "Cache hit for %s was verified by an earlier job under weaker rules than this job requires: without a signature this job needs, or against a different source. Re-downloading the release to verify the cached executable under the current settings; set requireChecksum to false to skip this.",
-        "ForcingOnlineReverification": "Cache hit for %s has a valid local integrity hash, but forceOnlineReverification is enabled. Re-downloading the release to re-verify online rather than trusting the recorded hash; set requireChecksum to false to skip this.",
+        "ReverifyingCachedTool": "Cache hit for %s has no usable stored integrity hash (cached before re-verification existed, cached with checksum verification disabled, or the recorded hash is malformed). Re-downloading the release to re-verify the cached executable.",
+        "ReverifyingWeakerCachedTool": "Cache hit for %s was verified by an earlier job under weaker rules than this job requires: without a signature this job needs, or against a different source. Re-downloading the release to verify the cached executable under the current settings.",
+        "ForcingOnlineReverification": "Cache hit for %s, and forceOnlineReverification is enabled. Re-downloading the release to re-verify online rather than trusting the recorded hash.",
         "CachedToolReverified": "Cached %s re-verified against the freshly downloaded, verified release; integrity hash recorded for future cache hits.",
         "CachedToolReverificationMismatch": "Cached %s does not match the freshly downloaded, verified release (verified: %s, cached: %s). The cached copy was either never verified or has been altered since caching; clear the agent's tool cache for this version and re-run.",
-        "CachedToolReverificationUnavailable": "Could not re-verify cached %s: %s. Proceeding with the cached executable — expected for offline/air-gapped agents; set requireChecksum to false to skip the attempt and silence this warning.",
-        "CachedToolReverificationSourceUnreachable": "Could not re-verify cached %s: %s. requireOnlineReverification is enabled, so the task fails closed rather than trusting an unverified cache entry. Ensure the configured source is reachable, or disable requireOnlineReverification to fall back to using the cached executable with a warning."
+        "CachedToolReverificationUnavailable": "Could not re-verify cached %s: %s. Proceeding with the cached executable — expected for offline/air-gapped agents.",
+        "CachedToolReverificationSourceUnreachable": "Could not re-verify cached %s: %s. requireOnlineReverification or forceOnlineReverification is enabled, so the task fails rather than trusting the cache entry. Ensure the configured source is reachable, or disable both inputs to fall back to using the cached executable with a warning."
     }
 }

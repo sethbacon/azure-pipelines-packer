@@ -209,6 +209,7 @@ Source: `Tasks/PackerInstaller/PackerInstallerV1/src/`
 | `index.ts`             | Entry point — installs Packer, prepends PATH, verifies                                                                                                  |
 | `packer-installer.ts`  | Download strategies (hashicorp / registry / mirror), version resolution, SHA256 verify                                                                  |
 | `http-client.ts`       | Constructs the shared HTTP client and injects what the package will not own: proxy dispatch, secret masking, localized message text                     |
+| `fetch-errors.ts`      | Turns a failed request into one message with its underlying cause and the URL without credentials (#580) |
 | `gpg-verifier.ts`      | Fetches SHA256SUMS.sig and delegates the cryptographic decision, keeping the trust root, the 404-vs-transient rule and the `VerificationFailure` typing |
 | `hashicorp-gpg-key.ts` | Embedded HashiCorp release-signing public key                                                                                                           |
 

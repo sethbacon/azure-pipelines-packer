@@ -116,6 +116,7 @@ const SITE_ROWS: SiteRow[] = [
     },
 
     // --- #78: 'latest' must not silently become a pinned stale version ---
+    { file: INSTALLER, fn: 'resolveVersionFromRegistry', kind: 'LATEST', verdict: 'FAILS-CLOSED', why: "a registry that cannot answer 'latest' fails the task (#580)" },
     {
         file: INSTALLER, fn: 'resolveVersionFromHashiCorp', kind: 'LATEST', verdict: 'FAILS-CLOSED',
         why: 'an unreachable checkpoint API fails the task instead of installing a hardcoded FALLBACK_PACKER_VERSION (#78)',

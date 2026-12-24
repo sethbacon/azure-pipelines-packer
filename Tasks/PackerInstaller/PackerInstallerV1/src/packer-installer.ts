@@ -8,7 +8,8 @@ import crypto = require('crypto');
 import { randomUUID as uuidV4 } from 'crypto';
 import { fetchJson, fetchText, fetchTextAllow404, downloadToFile, DOWNLOAD_TIMEOUT_MS } from './http-client';
 import { verifyGpgSignature } from './gpg-verifier';
-import { parseAllowedHosts, assertEgressHostAllowed, EgressHostMessages } from '@4cloudguru/pipeline-task-core';
+import { describeError, fetchFailure } from './fetch-errors';
+import { parseAllowedHosts, assertEgressHostAllowed, isHostAllowed, EgressHostMessages } from '@4cloudguru/pipeline-task-core';
 import { validateUrlPathSegment, assertPlainUrlBase } from '@4cloudguru/pipeline-task-core';
 import {
     VerificationFailure,
@@ -31,7 +32,10 @@ const discardLog = { debug: (message: string) => tasks.debug(message) };
 export { redactUrl } from '@4cloudguru/pipeline-task-core';
 
 const packerToolName = "packer";
+const HASHICORP_RELEASES_HOST = 'releases.hashicorp.com';
 const isWindows = os.type().match(/^Win/);
+
+const DOWNLOAD_SOURCES: readonly string[] = ['hashicorp', 'registry', 'mirror'];
 
 const SHA256_HEX_PATTERN = /^[a-fA-F0-9]{64}$/;
 
@@ -166,27 +170,24 @@ const HASHICORP_EGRESS_MESSAGES: EgressHostMessages = {
  */
 async function getValidatedRegistryUrl(): Promise<string> {
     const registryUrl = readUrlInput("registryUrl", true);
-    // registryUrl may embed basic-auth userinfo (https://user:password@host/...,
-    // a real pattern for internal artifact proxies). Mask it BEFORE the first
-    // emission below, and strip it structurally from every message.
+    // Credentials in registryUrl are refused below. Mask them first, so that no
+    // message about the refusal can show them.
     maskOperatorUrlCredentials(registryUrl);
     // The shape check is the shared assertPlainUrlBase (class fix for
     // azure-pipelines-terraform#1110 finding 2 -- the same concatenation exists
     // in every installer of both extensions): an absolute https URL with no
     // query string and no fragment, because every consumer concatenates a fixed
     // API path onto this value and '?' or '#' in the base would silently
-    // retarget the request. Userinfo is allowed: basic-auth in registryUrl is a
-    // supported pattern here (see maskOperatorUrlCredentials above), masked and
-    // stripped from messages rather than refused.
-    assertPlainUrlBase('registryUrl', registryUrl, 'allow');
+    // retarget the request. Userinfo is refused because it never worked: fetch
+    // rejects any URL that carries credentials (#579).
+    assertPlainUrlBase('registryUrl', registryUrl, 'reject');
     const parsed = new URL(registryUrl);
     // #330: authorize registryUrl's OWN host, matching what the mirror source does
     // to mirrorBaseUrl. Previously this guard was applied only to the download_url
     // the registry hands back, which cannot cover the two requests made BEFORE any
     // download_url exists (version resolution and the info fetch). Those requests
     // went to whatever host the operator named — including the cloud metadata
-    // service — and because registryUrl explicitly supports basic-auth userinfo,
-    // the registry credential was sent along with them.
+    // service.
     //
     // Authorizing here rather than at the call sites means every present and future
     // consumer of this URL inherits the check; there is no way to obtain the
@@ -196,13 +197,48 @@ async function getValidatedRegistryUrl(): Promise<string> {
     // so an ordinary public registry is unaffected; an operator whose registry
     // legitimately lives on a private address pins it explicitly, exactly as the
     // mirror source requires.
-    const registryAllowedHosts = parseAllowedHosts(tasks.getInput("registryAllowedHosts", false));
-    await assertEgressHostAllowed(parsed.hostname, registryAllowedHosts, REGISTRY_EGRESS_MESSAGES);
+    await assertEgressHostAllowed(parsed.hostname, registryHostAllowlist(parsed.hostname), REGISTRY_EGRESS_MESSAGES);
     return registryUrl.replace(/\/+$/, '');
+}
+
+/** As getValidatedRegistryUrl(): an https base with no query, fragment or credentials. */
+function getValidatedMirrorBaseUrl(): string {
+    const mirrorBaseUrl = readUrlInput("mirrorBaseUrl", true);
+    maskOperatorUrlCredentials(mirrorBaseUrl);
+    return assertPlainUrlBase('mirrorBaseUrl', mirrorBaseUrl, 'reject');
+}
+
+/**
+ * The allowlist for requests to registryUrl's OWN host. `registryAllowedHosts` pins the
+ * hosts the registry may send the download to, and applying it here as well refused the
+ * documented configuration (#579). The operator named this host in registryUrl, so when the
+ * list does not cover it the check falls back to refusing private addresses only.
+ */
+function registryHostAllowlist(hostname: string): string[] {
+    const allowed = parseAllowedHosts(tasks.getInput("registryAllowedHosts", false));
+    return isHostAllowed(hostname, allowed) ? allowed : [];
+}
+
+/**
+ * The allowlist for the default source. Its own host is fixed in this file, authenticated
+ * by TLS and anchored by the signature, so it is allowed by name: resolving it first made
+ * the task fail on agents that reach the internet only through a proxy and cannot resolve
+ * public names (#579). Any other host, from a redirect, still gets the address check.
+ */
+function hashiCorpHostAllowlist(hostname: string): string[] {
+    return hostname === HASHICORP_RELEASES_HOST ? [HASHICORP_RELEASES_HOST] : [];
 }
 
 export async function downloadPacker(inputVersion: string): Promise<string> {
     const downloadSource = tasks.getInput("downloadSource") || "hashicorp";
+    // A pickList restricts only the UI. An unknown value used to mean 'hashicorp', so a
+    // typo sent a pipeline meant for an internal mirror to the public hosts (#579).
+    if (!DOWNLOAD_SOURCES.includes(downloadSource)) {
+        throw new Error(`Invalid downloadSource '${downloadSource}'. Valid values (lower case): ${DOWNLOAD_SOURCES.join(', ')}.`);
+    }
+    // Checked before the cache is consulted, as registryUrl is: on a cache hit, a URL that can
+    // never work would otherwise be reported as an unreachable mirror, which is only a warning.
+    if (downloadSource === 'mirror') getValidatedMirrorBaseUrl();
 
     // Step 1: Resolve version string (may require an API call for 'latest')
     let resolvedVersion: string;
@@ -211,7 +247,7 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
             const registryUrl = await getValidatedRegistryUrl();
             const mirrorName = getValidatedMirrorName();
             resolvedVersion = await resolveVersionFromRegistry(inputVersion, registryUrl, mirrorName, hostname =>
-                assertEgressHostAllowed(hostname, parseAllowedHosts(tasks.getInput("registryAllowedHosts", false)), REGISTRY_EGRESS_MESSAGES));
+                assertEgressHostAllowed(hostname, registryHostAllowlist(hostname), REGISTRY_EGRESS_MESSAGES));
             break;
         }
         default: // "hashicorp" and "mirror" both use the HashiCorp checkpoint for 'latest'
@@ -250,7 +286,7 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
                 break;
             }
             case "mirror": {
-                const mirrorBaseUrl = assertPlainUrlBase('mirrorBaseUrl', readUrlInput("mirrorBaseUrl", true), 'allow');
+                const mirrorBaseUrl = getValidatedMirrorBaseUrl();
                 ({ zipPath, verified, signed } = await downloadZipFromMirror(version, mirrorBaseUrl));
                 tasks.setVariable('packerDownloadedFrom', `mirror:${redactUrlUserInfo(mirrorBaseUrl)}`);
                 break;
@@ -307,7 +343,8 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
                 packerPath,
                 () => downloadVerifiedZipForReverify(downloadSource, version),
                 getSourceId(downloadSource),
-                !recordVerified ? 'unmarked' : forceReverify ? 'forced' : 'weaker-policy',
+                sourceVerificationDisabled(downloadSource),
+                forceReverify ? 'forced' : !recordVerified ? 'unmarked' : 'weaker-policy',
             );
         }
     } else if (verified) {
@@ -336,12 +373,25 @@ async function resolveVersionFromHashiCorp(inputVersion: string): Promise<string
     try {
         data = await fetchJson<{ current_version: string }>('https://checkpoint-api.hashicorp.com/v1/check/packer');
     } catch (err) {
-        throw new Error(`${tasks.loc("PackerVersionNotFound")} (${err instanceof Error ? err.message : err})`);
+        throw new Error(`${tasks.loc("PackerVersionNotFound")} (${describeError(err)})`);
     }
     if (typeof data.current_version !== 'string' || !data.current_version) {
         throw new Error("HashiCorp checkpoint API returned invalid response: missing current_version");
     }
-    return data.current_version;
+    return cleanReportedVersion(data.current_version, 'The HashiCorp checkpoint API');
+}
+
+/**
+ * The version a server reported, reduced to a semantic version before anything prints it.
+ * console.log does not escape logging commands, so a version containing a line break and
+ * `##vso[...]` was run by the agent (#579).
+ */
+function cleanReportedVersion(reported: string, reporter: string): string {
+    const version = tools.cleanVersion(reported);
+    if (!version) {
+        throw new Error(`${reporter} reported a version that is not a valid semantic version: ${JSON.stringify(reported.slice(0, 100))}`);
+    }
+    return version;
 }
 
 async function resolveVersionFromRegistry(inputVersion: string, registryUrl: string, mirrorName: string, authorizeHost: (hostname: string) => Promise<void>): Promise<string> {
@@ -357,12 +407,13 @@ async function resolveVersionFromRegistry(inputVersion: string, registryUrl: str
     await authorizeHost(new URL(registryUrl).hostname);
     console.log(tasks.loc("ResolvingLatestFromRegistry", redactUrlUserInfo(registryUrl)));
     const latestUrl = `${registryUrl}/terraform/binaries/${mirrorName}/versions/latest`;
-    const data = await fetchJson<{ version: string }>(latestUrl);
+    const data = await fetchJson<{ version: string }>(latestUrl).catch(fetchFailure(latestUrl));
     if (typeof data.version !== 'string' || !data.version) {
         throw new Error(`Registry API returned invalid response: missing version field from ${redactUrlUserInfo(latestUrl)}`);
     }
-    console.log(tasks.loc("ResolvedVersionFromRegistry", data.version));
-    return data.version;
+    const version = cleanReportedVersion(data.version, 'The registry');
+    console.log(tasks.loc("ResolvedVersionFromRegistry", version));
+    return version;
 }
 
 // --- Download strategies ---
@@ -378,19 +429,18 @@ async function downloadZipFromHashiCorp(version: string): Promise<DownloadedZip>
     // or a MITM'd redirect chain could steer the download to an arbitrary host
     // (including a private/link-local/metadata address) and this task would
     // follow it, unlike the mirror/registry sources, which already guard every
-    // hop (#334). There is no allowlist input for this source (the host is
-    // always releases.hashicorp.com), so this always runs in DEFAULT-DENY mode:
-    // any legitimate public redirect target is still allowed, only private/
-    // link-local/reserved resolution is refused.
+    // hop (#334). There is no allowlist input for this source: its own host is
+    // allowed by name, and a redirect to any other host is refused if it is, or
+    // resolves to, a private/link-local/reserved address.
     const initialHost = new URL(downloadUrl).hostname;
-    await assertEgressHostAllowed(initialHost, [], HASHICORP_EGRESS_MESSAGES);
+    await assertEgressHostAllowed(initialHost, hashiCorpHostAllowlist(initialHost), HASHICORP_EGRESS_MESSAGES);
     let zipPath: string;
     try {
         zipPath = path.join(tasks.getVariable('Agent.TempDirectory') || os.tmpdir(), fileName);
         await downloadToFile(downloadUrl, zipPath, DOWNLOAD_TIMEOUT_MS, hostname =>
-            assertEgressHostAllowed(hostname, [], HASHICORP_EGRESS_MESSAGES));
+            assertEgressHostAllowed(hostname, hashiCorpHostAllowlist(hostname), HASHICORP_EGRESS_MESSAGES));
     } catch (exception) {
-        throw new Error(tasks.loc("PackerDownloadFailed", downloadUrl, exception));
+        throw new Error(tasks.loc("PackerDownloadFailed", downloadUrl, describeError(exception)));
     }
 
     const osPlatform = getPlatformString();
@@ -399,7 +449,7 @@ async function downloadZipFromHashiCorp(version: string): Promise<DownloadedZip>
     const sha256SumsUrl = `https://releases.hashicorp.com/packer/${version}/packer_${version}_SHA256SUMS`;
     const sha256SumsSigUrl = `${sha256SumsUrl}.sig`;
 
-    const sha256SumsContent = await fetchText(sha256SumsUrl);
+    const sha256SumsContent = await fetchText(sha256SumsUrl).catch(fetchFailure(sha256SumsUrl));
     const requireGpg = getBoolInputDefaultTrue("requireGpgSignature");
     // Verification failures discard the zip rather than leaving a rejected —
     // possibly tampered — artifact on the agent's disk (#204).
@@ -436,9 +486,10 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
     // re-asserts locally (#330). Authorizing here makes the decision a property of
     // the URL rather than of which resolution path ran.
     const registryAllowedHosts = parseAllowedHosts(tasks.getInput("registryAllowedHosts", false));
-    await assertEgressHostAllowed(new URL(registryUrl).hostname, registryAllowedHosts, REGISTRY_EGRESS_MESSAGES);
+    const registryHost = new URL(registryUrl).hostname;
+    await assertEgressHostAllowed(registryHost, registryHostAllowlist(registryHost), REGISTRY_EGRESS_MESSAGES);
 
-    const data = await fetchJson<{ download_url: string; sha256: string }>(infoUrl);
+    const data = await fetchJson<{ download_url: string; sha256: string }>(infoUrl).catch(fetchFailure(infoUrl));
     if (typeof data.download_url !== 'string' || !data.download_url) {
         throw new Error(`Registry API returned invalid response: missing download_url from ${safeInfoUrl}`);
     }
@@ -492,7 +543,7 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
         // via the failure message.
         const safeUrl = redactUrl(data.download_url);
         const safeMsg = scrubSecretsFromMessage(
-            String(exception instanceof Error ? exception.message : exception),
+            describeError(exception),
             data.download_url,
             urlTokenSecrets,
         );
@@ -553,7 +604,7 @@ async function downloadZipFromMirror(version: string, mirrorBaseUrl: string): Pr
         await downloadToFile(downloadUrl, zipPath, DOWNLOAD_TIMEOUT_MS, hostname =>
             assertEgressHostAllowed(hostname, allowedHosts, MIRROR_EGRESS_MESSAGES));
     } catch (exception) {
-        throw new Error(tasks.loc("PackerDownloadFailed", redactUrlUserInfo(downloadUrl), exception));
+        throw new Error(tasks.loc("PackerDownloadFailed", redactUrlUserInfo(downloadUrl), describeError(exception)));
     }
 
     const zipFileName = `packer_${version}_${osPlatform}_${arch}.zip`;
@@ -567,7 +618,7 @@ async function downloadZipFromMirror(version: string, mirrorBaseUrl: string): Pr
 
     // A missing SHA256SUMS (HTTP 404) means the mirror published no checksum; any
     // other fetch error (5xx / network) is transient and left to throw (fatal).
-    const sha256SumsContent = await fetchTextAllow404(sha256SumsUrl);
+    const sha256SumsContent = await fetchTextAllow404(sha256SumsUrl).catch(fetchFailure(sha256SumsUrl));
     if (sha256SumsContent === null) {
         if (requireChecksum) {
             throw new VerificationFailure(`Checksum verification is required but the mirror did not publish a SHA256SUMS file (${safeSha256SumsUrl}). Set 'requireChecksum' to false to install without it.`);
@@ -841,11 +892,25 @@ export async function verifyCachedBinaryHash(packerPath: string): Promise<boolea
 }
 
 /**
+ * Whether the operator turned off every integrity check the source has, so that a fresh
+ * install would verify nothing either. Only then is re-verifying a cached binary pointless.
+ * The default source always verifies the checksum, a mirror needs both toggles off, and a
+ * registry has no signature step (#579).
+ */
+function sourceVerificationDisabled(downloadSource: string): boolean {
+    switch (downloadSource) {
+        case "registry": return !getBoolInputDefaultTrue("requireChecksum");
+        case "mirror": return !getBoolInputDefaultTrue("requireChecksum") && !getBoolInputDefaultTrue("requireGpgSignature");
+        default: return false;
+    }
+}
+
+/**
  * A cache hit with NO usable integrity record means the tool was cached before the
  * record existed, by a job that ran with verification disabled, or with a record that
  * was torn on write. A hit whose record is usable but was made under weaker rules than
- * this job's is handled the same way. Under requireChecksum (default true) this job demands
- * verification, so re-download the release through the exact same source and
+ * this job's is handled the same way. Unless every check of the source is turned off, this
+ * job demands verification, so re-download the release through the exact same source and
  * verification path a fresh install would use and require the cached executable to
  * byte-match the freshly verified one (#136):
  *
@@ -853,7 +918,7 @@ export async function verifyCachedBinaryHash(packerPath: string): Promise<boolea
  *    agent, version no longer published): degrade -- warn and keep the pre-existing
  *    trust-the-cache behaviour, so offline cache reuse keeps working. An operator on a
  *    shared persistent agent can opt out of that degradation with
- *    requireOnlineReverification.
+ *    requireOnlineReverification, and forceOnlineReverification never degrades.
  *  - Source REACHABLE but the material FAILS verification, or the reachable source
  *    WITHHOLDS material a require-flag makes mandatory: both surface as a typed
  *    VerificationFailure -- fail closed, never fall back to the cached copy.
@@ -865,12 +930,11 @@ async function reverifyUnmarkedCacheEntry(
     cachedPackerPath: string,
     downloadVerifiedZip: () => Promise<DownloadedZip>,
     sourceId: string,
+    verificationDisabled: boolean,
     reason: 'unmarked' | 'forced' | 'weaker-policy',
 ): Promise<void> {
-    if (!getBoolInputDefaultTrue("requireChecksum")) {
-        tasks.debug(reason === 'forced'
-            ? `Cache hit for ${toolLabel}: forceOnlineReverification is enabled but requireChecksum is false; skipping remote re-verification.`
-            : `Cache hit for ${toolLabel}: no usable cache-integrity hash and requireChecksum is false; skipping remote re-verification.`);
+    if (verificationDisabled) {
+        tasks.warning(`The cached ${toolLabel} is used WITHOUT re-verification: it is not known to meet this job's settings, or forceOnlineReverification is on, but verification is turned off for this download source.`);
         return;
     }
     if (reason === 'forced') {
@@ -888,12 +952,12 @@ async function reverifyUnmarkedCacheEntry(
         if (isVerificationFailure(error)) {
             throw error;
         }
-        // Default-false switch: task-lib's own getBoolInput is already case-insensitive
-    // and defaults to false, which is exactly the opt-IN semantics wanted here.
-    if (tasks.getBoolInput("requireOnlineReverification", false)) {
-            throw new Error(tasks.loc("CachedToolReverificationSourceUnreachable", toolLabel, error instanceof Error ? error.message : String(error)));
+        // forceOnlineReverification says the local record is not enough, so falling back
+        // to it when the source is unreachable would undo the setting (#579).
+        if (reason === 'forced' || tasks.getBoolInput("requireOnlineReverification", false)) {
+            throw new Error(tasks.loc("CachedToolReverificationSourceUnreachable", toolLabel, describeError(error)));
         }
-        tasks.warning(tasks.loc("CachedToolReverificationUnavailable", toolLabel, error instanceof Error ? error.message : String(error)));
+        tasks.warning(tasks.loc("CachedToolReverificationUnavailable", toolLabel, describeError(error)));
         return;
     } finally {
         // downloadVerifiedZip records the source it fetched from; the binary this job
@@ -918,15 +982,15 @@ async function reverifyUnmarkedCacheEntry(
 /**
  * Re-runs the configured source's download + verification exactly as a fresh install
  * would (same inputs, same toggles, same trust roots) and returns the verified zip.
- * Used only by the cache-hit re-verification path, which gates on requireChecksum=true
- * -- under which every strategy either verifies or throws.
+ * Used only by the cache-hit re-verification path, which is skipped when
+ * sourceVerificationDisabled() -- otherwise every strategy either verifies or throws.
  */
 async function downloadVerifiedZipForReverify(downloadSource: string, version: string): Promise<DownloadedZip> {
     switch (downloadSource) {
         case "registry":
             return downloadZipFromRegistry(version, await getValidatedRegistryUrl(), getValidatedMirrorName());
         case "mirror":
-            return downloadZipFromMirror(version, assertPlainUrlBase('mirrorBaseUrl', readUrlInput("mirrorBaseUrl", true), 'allow'));
+            return downloadZipFromMirror(version, getValidatedMirrorBaseUrl());
         default: // "hashicorp"
             return downloadZipFromHashiCorp(version);
     }

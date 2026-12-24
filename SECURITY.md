@@ -51,6 +51,7 @@ Two further inputs **widen** where the installer is allowed to fetch from, rathe
 - **`mirrorAllowedHosts`** (`PipelinePackerInstaller@1`, `mirror` source) and **`registryAllowedHosts`** (`PipelinePackerInstaller@1`, `registry` source) are comma- or newline-separated host allowlists for the binary download. A `*.` prefix matches subdomains only (e.g. `*.s3.amazonaws.com`), mirroring TLS wildcard-SAN semantics.
   - **Empty (default) — baseline default-deny.** The download host is refused if it *is*, or *resolves to*, a loopback, link-local/metadata (`169.254.0.0/16`, including `169.254.169.254`), carrier-grade-NAT (`100.64.0.0/10`), RFC1918/ULA private, or otherwise non-public address. Addresses are classified numerically, so alternative spellings of the same address — `127.1`, `2130706433`, `0x7f000001`, `[::ffff:127.0.0.1]` — are covered too. The check is applied to the initial download URL **and re-applied to every redirect hop**.
   - **Non-empty — an explicit operator pin.** Only the listed hosts are accepted, again on the initial URL and on every redirect hop. This is how you point the installer at a legitimately private or air-gapped mirror/storage host: the baseline private-address refusal no longer applies, because you have named the host deliberately.
+  - **The registry's own host.** Requests to the API at `registryUrl` need no entry in `registryAllowedHosts`, because the operator named that host in the input. It is still refused if it is, or resolves to, a private address and is not listed.
   - **Residual risk.** The default-deny check resolves the hostname at check time and does not pin the resulting IP into the connection, so an attacker controlling a host's authoritative DNS could still rebind it to a private address between the check and the connection. It is defense-in-depth against a host that statically points at a private address, not a complete DNS-rebinding defense. Use `mirrorAllowedHosts`/`registryAllowedHosts` plus `requireChecksum`/`requireGpgSignature` when the mirror is not fully trusted.
 
 ## Tool-cache integrity on persistent/self-hosted agents (`PipelinePackerInstaller@1`)
@@ -76,8 +77,9 @@ trust gap in two layers:
    degrades to the cached binary with a warning so air-gapped cache reuse keeps working —
    `requireOnlineReverification: true` overrides that degrade and fails closed instead, for shared
    persistent agents where you prefer an availability loss over trusting an entry an earlier job may
-   have populated without verification. `requireChecksum: false` skips this re-verification entirely,
-   even when `requireGpgSignature` is on.
+   have populated without verification. Re-verification is skipped, with a warning, only when every
+   check of the download source is turned off: `requireChecksum` for a registry, and both
+   `requireChecksum` and `requireGpgSignature` for a mirror.
 
 A signature-verified entry satisfies every job. An entry verified by checksum alone (the `registry`
 source, or `requireGpgSignature: false` where no `.sig` was published) satisfies only a job that does
@@ -93,7 +95,8 @@ entry, not a defense against a compromised agent account by default.
 
 An operator who does not accept that co-located trust boundary on a given agent can set
 `forceOnlineReverification: true`, which escalates **every** cache hit to layer 2's online
-re-download-and-byte-compare — even when the local sidecar is present and valid. Default `false`, so
+re-download-and-byte-compare — even when the local sidecar is present and valid — and **fails** if the
+source cannot be reached. Default `false`, so
 a pipeline that does not set it sees identical behavior to before this input existed; enabling it
 trades the sidecar's no-network performance benefit for a control that does not depend on the
 co-located sidecar at all. To force a full re-verification of one suspect cache entry (e.g. after a
