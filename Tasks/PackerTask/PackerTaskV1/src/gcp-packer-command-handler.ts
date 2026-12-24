@@ -102,8 +102,6 @@ export class PackerCommandHandlerGCP extends BasePackerCommandHandler {
     }
 
     private async writeWifCredentials(serviceConnection: string): Promise<string> {
-        const tokenFilePath = await this.writeOidcTokenFile(serviceConnection, 'gcp-oidc-token');
-
         // Every one of these is interpolated into the audience / impersonation
         // URLs written to the credentials file, so each is charset-validated
         // rather than trusted as free text (#199). Each also now carries the
@@ -115,6 +113,9 @@ export class PackerCommandHandlerGCP extends BasePackerCommandHandler {
         const poolId = assertIdentityValue(tasks.getInput("gcpWorkloadIdentityPoolId", true), "Input 'gcpWorkloadIdentityPoolId'", GCP_WORKLOAD_IDENTITY_ID_PATTERN, 'workload identity pool ID (4-32 characters from [a-z0-9-])');
         const providerId = assertIdentityValue(tasks.getInput("gcpWorkloadIdentityProviderId", true), "Input 'gcpWorkloadIdentityProviderId'", GCP_WORKLOAD_IDENTITY_ID_PATTERN, 'workload identity provider ID (4-32 characters from [a-z0-9-])');
         const serviceAccountEmail = assertIdentityValue(tasks.getInput("gcpServiceAccountEmail", true), "Input 'gcpServiceAccountEmail'", GCP_SERVICE_ACCOUNT_EMAIL_PATTERN, 'GCP service account email');
+
+        // Only now: the token is a live credential from the moment it is requested (#577).
+        const tokenFilePath = await this.writeOidcTokenFile(serviceConnection, 'gcp-oidc-token');
 
         const audience = `//iam.googleapis.com/projects/${projectNumber}/locations/global/workloadIdentityPools/${poolId}/providers/${providerId}`;
         const credentials = {

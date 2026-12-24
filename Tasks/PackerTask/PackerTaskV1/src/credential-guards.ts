@@ -80,10 +80,23 @@ export const ROLE_SESSION_NAME_PATTERN = /^[\w+=,.@-]{2,64}$/;
  *    contain lowercase alphanumeric characters and dashes"; the project ID half
  *    of the domain additionally "must start with a letter" and "cannot end
  *    with a hyphen" per `docs.cloud.google.com/resource-manager/docs/creating-managing-projects`.
+ *    Two more forms are valid (#578): a domain-scoped project `example.com:my-project`
+ *    appears as `my-project.example.com`, and the Compute Engine default account is
+ *    `PROJECT_NUMBER-compute@developer.gserviceaccount.com`.
  */
 export const GCP_PROJECT_NUMBER_PATTERN = /^[0-9]{1,20}$/;
 export const GCP_WORKLOAD_IDENTITY_ID_PATTERN = /^[a-z0-9-]{4,32}$/;
-export const GCP_SERVICE_ACCOUNT_EMAIL_PATTERN = /^[a-z0-9-]{6,30}@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/;
+export const GCP_SERVICE_ACCOUNT_EMAIL_PATTERN = /^(?:[a-z0-9-]{6,30}@[a-z][a-z0-9-]{4,28}[a-z0-9](?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.iam|[0-9]{1,20}-compute@developer)\.gserviceaccount\.com$/;
+
+/**
+ * vCenter also accepts the Windows form DOMAIN\user (#578). One backslash, between two
+ * names, is safe: Packer takes PKR_VAR_ as literal text for a string or untyped variable.
+ */
+const DOWN_LEVEL_LOGON_PATTERN = /^[A-Za-z0-9._-]+\\[A-Za-z0-9._:@\/=+-]+$/;
+
+export function assertUserName(value: string | undefined, subject: string): string {
+    return value && DOWN_LEVEL_LOGON_PATTERN.test(value) ? value : assertIdentityValue(value, subject);
+}
 
 /** Which task-lib accessor family a service-connection field lives in. */
 export type EndpointSource = 'auth' | 'data' | 'auth-migrating-from-data';

@@ -4,6 +4,20 @@ import path = require('path');
 /** A quoted literal, a block comment, or a line comment -- in that order of precedence. */
 const LITERAL_OR_COMMENT = /"(?:\\.|[^"\\\n])*"|\/\*[\s\S]*?(?:\*\/|$)|(?:#|\/\/).*/g;
 
+/** Whether the file contains `text`, or undefined when it cannot be read. */
+export function fileContains(filePath: string, workingDirectory: string, text: string): boolean | undefined {
+    try {
+        return fs.readFileSync(path.resolve(workingDirectory || '.', filePath), 'utf8').includes(text);
+    } catch {
+        return undefined;
+    }
+}
+
+/** The last argument of a command line, without its quotes. Packer takes the template there. */
+export function lastArgument(commandLine: string): string | undefined {
+    return (commandLine.match(/"[^"]*"|[^\s"]+/g) ?? []).pop()?.replace(/^"|"$/g, '');
+}
+
 /**
  * Whether the HCL2 template at `templatePath` refers to `var.<variableName>` anywhere
  * outside a comment. Returns undefined when the template cannot be read.

@@ -111,6 +111,13 @@ export class PackerCommandHandlerAWS extends BasePackerCommandHandler {
         // otherwise POST to the ADO OIDC endpoint with an empty id and surface
         // a cryptic downstream error instead of a clear misconfiguration.
         const serviceName = requireServiceConnection(command.serviceProviderName, 'AWS', 'environmentServiceNameAWS', 'for Workload Identity Federation');
+        // Every input is read and checked before the token is requested: it is a live
+        // credential from that moment on (#577, as in the OCI and Azure branches).
+        const roleArn = assertIdentityValue(tasks.getInput("awsRoleArn", true), "Input 'awsRoleArn'");
+        const region = assertIdentityValue(
+            tasks.getInput("awsRegion", false) || tasks.getEndpointAuthorizationParameter(serviceName, "region", true),
+            `AWS region (input 'awsRegion' or the region of service connection '${serviceName}')`);
+        const sessionName = resolveRoleSessionName("awsSessionName", "ado-packer");
         const tokenFilePath = await this.writeOidcTokenFile(serviceName, 'aws-oidc-token');
 
         // Clear the static keys FIRST: the SDK matches them before the
@@ -118,9 +125,9 @@ export class PackerCommandHandlerAWS extends BasePackerCommandHandler {
         // silently discard the assertion just written above (#187).
         neutralizeEnvironmentVariables([...AWS_STATIC_CREDENTIAL_ENV, AWS_ENDPOINT_ENV, AWS_STS_ENDPOINT_ENV], "AWS Workload Identity Federation");
 
-        EnvironmentVariableHelper.setEnvironmentVariable("AWS_ROLE_ARN", assertIdentityValue(tasks.getInput("awsRoleArn", true), "Input 'awsRoleArn'"), false, true);
+        EnvironmentVariableHelper.setEnvironmentVariable("AWS_ROLE_ARN", roleArn, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("AWS_WEB_IDENTITY_TOKEN_FILE", tokenFilePath, false, true);
-        EnvironmentVariableHelper.setEnvironmentVariable("AWS_REGION", assertIdentityValue(tasks.getInput("awsRegion", true), "Input 'awsRegion'"));
-        EnvironmentVariableHelper.setEnvironmentVariable("AWS_ROLE_SESSION_NAME", resolveRoleSessionName("awsSessionName", "ado-packer"));
+        EnvironmentVariableHelper.setEnvironmentVariable("AWS_REGION", region);
+        EnvironmentVariableHelper.setEnvironmentVariable("AWS_ROLE_SESSION_NAME", sessionName);
     }
 }
