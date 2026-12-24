@@ -32,10 +32,14 @@ const MATCHING_HASH = 'ccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
 tr.registerMock('fs', {
   chmodSync: (_path: string, _mode: string) => { },
+  statSync: (_path: string) => ({ size: 100 }),
   existsSync: (filePath: string) => filePath === '/tmp/packer-cached/packer.sha256',
   readFileSync: (filePath: string, _encoding?: string) => {
     if (filePath === '/tmp/packer-cached/packer.sha256') {
       return MATCHING_HASH;
+    }
+    if (filePath === '/tmp/packer-cached/packer.trust.json') {
+      return JSON.stringify({ sha256: MATCHING_HASH, signed: true, sources: ['hashicorp'] });
     }
     return Buffer.from('current-binary-content');
   },
