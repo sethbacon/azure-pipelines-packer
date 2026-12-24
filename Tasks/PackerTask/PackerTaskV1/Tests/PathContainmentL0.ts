@@ -70,6 +70,31 @@ describe('path containment', function () {
         }
     });
 
+    // Links are created as junctions so these run unprivileged on Windows; the type
+    // argument is ignored elsewhere.
+    it('rejects a dangling symlink whose missing target is outside (azure-pipelines-packer#77)', function () {
+        const link = path.join(tmpRoot, 'dangling-out');
+        fs.symlinkSync(path.join(path.dirname(tmpRoot), `${path.basename(tmpRoot)}-not-created`), link, 'junction');
+        assert.strictEqual(fs.existsSync(link), false, 'precondition: existsSync follows the link, so it looks absent');
+        assert.strictEqual(isWithinWorkingDirectory(link, tmpRoot), false, 'a write here would create the target outside');
+        assert.strictEqual(isWithinWorkingDirectory(path.join(link, 'sub', 'out.json'), tmpRoot), false);
+    });
+
+    it('rejects a symlink loop instead of throwing', function () {
+        const a = path.join(tmpRoot, 'loop-a');
+        const b = path.join(tmpRoot, 'loop-b');
+        fs.symlinkSync(b, a, 'junction');
+        fs.symlinkSync(a, b, 'junction');
+        assert.strictEqual(isWithinWorkingDirectory(path.join(a, 'out.json'), tmpRoot), false);
+    });
+
+    it('accepts an in-tree symlink whose existing target is also in the tree', function () {
+        const real = path.join(tmpRoot, 'real');
+        fs.mkdirSync(real);
+        fs.symlinkSync(real, path.join(tmpRoot, 'inside'), 'junction');
+        assert.strictEqual(isWithinWorkingDirectory(path.join(tmpRoot, 'inside', 'new.json'), tmpRoot), true);
+    });
+
     it('accepts a descendant when the working directory IS a filesystem root', function () {
         // THE REGRESSION ROW. The inline copy this module replaced computed the
         // prefix as `base + path.sep` unconditionally, so a base of "/" became
