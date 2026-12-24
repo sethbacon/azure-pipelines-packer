@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.7.0](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.6.12...v1.7.0) (2026-12-24)
+
+
+### Features
+
+* run every task on Node 24 only ([#604](https://github.com/sethbacon/azure-pipelines-packer/issues/604)) ([5164e9d](https://github.com/sethbacon/azure-pipelines-packer/commit/5164e9df9bbc6a9781b3f8b49916754da7fdbc8c))
+
+
+### Bug Fixes
+
+* publish build outputs only from a manifest this build wrote ([#587](https://github.com/sethbacon/azure-pipelines-packer/issues/587)) ([931c685](https://github.com/sethbacon/azure-pipelines-packer/commit/931c685bc741b4355c9067024973e7737020269b))
+* **security:** mask secure variable file values that the scanner misread ([#591](https://github.com/sethbacon/azure-pipelines-packer/issues/591)) ([7a7e05b](https://github.com/sethbacon/azure-pipelines-packer/commit/7a7e05b3e7b37fcfe1cecc80d042762d2c0cf376))
+* **security:** publish artifactId only when it is safe to paste into a script ([#596](https://github.com/sethbacon/azure-pipelines-packer/issues/596)) ([4a11956](https://github.com/sethbacon/azure-pipelines-packer/commit/4a11956e21d0251b712e9f722c0fe55e91043110))
+* **security:** re-verify cached binaries that were verified under weaker rules ([#593](https://github.com/sethbacon/azure-pipelines-packer/issues/593)) ([2b203a1](https://github.com/sethbacon/azure-pipelines-packer/commit/2b203a1dde21dab70e940ad9582ad3af0a7d007b))
+* **security:** refuse agent-owned and endpoint names in environmentVariables, clear inherited AWS endpoints ([#586](https://github.com/sethbacon/azure-pipelines-packer/issues/586)) ([a1860e4](https://github.com/sethbacon/azure-pipelines-packer/commit/a1860e407da567f9dc9bbb4c857a27ac46a6d014))
+* **security:** refuse dangling symlinks in the working-directory check ([#590](https://github.com/sethbacon/azure-pipelines-packer/issues/590)) ([9688e90](https://github.com/sethbacon/azure-pipelines-packer/commit/9688e9049a7324a5097fe62fd9b9b99935f73ea7))
+* **security:** tighten secret handling and accept valid cloud connections ([#597](https://github.com/sethbacon/azure-pipelines-packer/issues/597)) ([500076e](https://github.com/sethbacon/azure-pipelines-packer/commit/500076e67a68009d08c541c879f8571f77041ce6))
+* **security:** tighten the installer's source checks and cache re-verification ([#598](https://github.com/sethbacon/azure-pipelines-packer/issues/598)) ([3317a40](https://github.com/sethbacon/azure-pipelines-packer/commit/3317a405881bb9fcdfb5b653dbe7889d86956530))
+* **security:** validate plugin inputs and keep the template when packer fix fails ([#599](https://github.com/sethbacon/azure-pipelines-packer/issues/599)) ([6b5b711](https://github.com/sethbacon/azure-pipelines-packer/commit/6b5b711f07dcde11ed119e069089781ff51e78ec))
+* stop Packer and let it clean up when a run is cancelled ([#592](https://github.com/sethbacon/azure-pipelines-packer/issues/592)) ([cd6a18f](https://github.com/sethbacon/azure-pipelines-packer/commit/cd6a18f17597359e0809067fab8f5fb9c57a8261))
+* warn when an Azure credential variable is declared but never used ([#594](https://github.com/sethbacon/azure-pipelines-packer/issues/594)) ([574f819](https://github.com/sethbacon/azure-pipelines-packer/commit/574f8194b36033b3a7b090f8d121173a2ff1f6b4))
+
+
+### Documentation
+
+* correct credential, federation and plugin-trust guidance ([#585](https://github.com/sethbacon/azure-pipelines-packer/issues/585)) ([02c1b07](https://github.com/sethbacon/azure-pipelines-packer/commit/02c1b0783667dcece69f6fdf93d93e02a35a5a84))
+
+
+### Refactor
+
+* state each provider's service connection input in its handler ([#600](https://github.com/sethbacon/azure-pipelines-packer/issues/600)) ([2afa951](https://github.com/sethbacon/azure-pipelines-packer/commit/2afa95194c0ca15a7bdefe4beb34e78f176df6ca))
+
 ## [1.6.12](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.6.11...v1.6.12) (2026-12-18)
 
 
