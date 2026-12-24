@@ -73,14 +73,13 @@ jobs:
 
       # scripts/bump-minor-versions.js is about to run under a repo-wide
       # contents:write App token (see the Get GitHub App token step above).
-      # Running it straight from this PR's own head ref would let any
-      # same-repo collaborator who can open a branch named release-please--*
-      # (the only gate on the job's `if:` above) smuggle a modified script —
-      # or a modified scripts/lib/*.js helper it requires — into this
-      # privileged execution. Reset scripts/ to the trusted base branch
-      # immediately before executing anything in it; release-please PRs never
-      # touch scripts/ under normal operation, so this is a no-op diff in the
-      # common case.
+      # Take scripts/ from main, so that what runs is the reviewed version and not
+      # whatever the release branch carries. release-please PRs never touch
+      # scripts/, so this is normally a no-op.
+      # This is NOT a boundary against a collaborator who can push here: on a
+      # pull_request event this workflow file itself comes from their branch, and
+      # RELEASE_DISPATCH_APP_KEY is a repository secret that any workflow in the
+      # repository can read (#581).
       - name: Check out scripts/ from main (trusted source)
         run: |
           git fetch origin main
