@@ -43,6 +43,22 @@ export function sanitizeOutputVariableValue(value: string): string | null {
     return /^[\x20-\x7E]+$/.test(value) ? value : null;
 }
 
+/**
+ * Whether a manifest's `artifact_id` may be published. Stricter than the file-path
+ * outputs, because the template writes this value and later steps paste
+ * `$(artifactId)` into scripts and argument strings, where the agent substitutes it
+ * as text: a space adds an argument, and quotes, `;`, `|`, `$` or parentheses
+ * (which PowerShell evaluates) can run a command (#101).
+ *
+ * Covers the ids the builders produce: `region:ami-1,region:ami-2`, Azure resource
+ * ids, OCIDs, image names, URLs without a query, and `name@sha256:...` digests. The
+ * first character cannot be `-`, or the value could be read as a flag. An id that
+ * is really a display name, such as a vSphere VM name with a space, is refused.
+ */
+export function isSafeArtifactId(value: string): boolean {
+    return value.length <= OUTPUT_VAR_MAX_LENGTH && /^[A-Za-z0-9/][A-Za-z0-9._:/,@+-]*$/.test(value);
+}
+
 /** What `manifestFile` looked like before packer ran; see captureManifestState(). */
 export interface ManifestState {
     /** SHA256 of the file's bytes, or null when there was no readable manifest. */
@@ -141,12 +157,12 @@ export function setBuildOutputs(workingDirectory: string, before: ManifestState)
             const last = builds[builds.length - 1];
             const artifactId = last?.artifact_id;
             if (typeof artifactId === 'string' || typeof artifactId === 'number') {
-                const safeArtifactId = sanitizeOutputVariableValue(String(artifactId));
-                if (safeArtifactId) {
+                const safeArtifactId = String(artifactId);
+                if (isSafeArtifactId(safeArtifactId)) {
                     tasks.setVariable('artifactId', safeArtifactId, false, true);
                     tasks.debug(`Set artifactId output variable: ${safeArtifactId}`);
                 } else {
-                    tasks.warning(`Manifest artifact_id failed output-variable validation (length/printable-ASCII); skipping artifactId output variable.`);
+                    tasks.warning(`Manifest artifact_id failed output-variable validation; skipping artifactId output variable. It may be up to ${OUTPUT_VAR_MAX_LENGTH} characters of letters, digits and . _ : / , @ + - and must start with a letter, digit or '/', because later steps substitute it into scripts as text. The original value is in ${resolved}.`);
                 }
             } else if (artifactId !== undefined) {
                 tasks.debug(`Manifest artifact_id is not a string or number (${typeof artifactId}); skipping artifactId output variable.`);
