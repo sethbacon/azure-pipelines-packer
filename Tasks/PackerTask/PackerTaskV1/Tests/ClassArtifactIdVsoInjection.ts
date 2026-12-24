@@ -3,6 +3,7 @@ import tmrm = require('azure-pipelines-task-lib/mock-run');
 import path = require('path');
 import fs = require('fs');
 import os = require('os');
+import { packerWrites } from './packer-writes';
 
 // CLASS ROW — setVariable('artifactId') (#101). The manifest is written by the
 // build TEMPLATE's manifest post-processor, so its artifact_id is untrusted
@@ -11,7 +12,7 @@ import os = require('os');
 // stored VALUE would keep the raw newline and a later `$(artifactId)` expansion
 // (or the log line itself) would carry an attacker-authored logging command.
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkr-class-vso-'));
-fs.writeFileSync(
+packerWrites(
     path.join(workDir, 'manifest.json'),
     JSON.stringify({
         builds: [{ name: 'last', artifact_id: 'ami-0123\n##vso[task.setvariable variable=pwnedByTemplate]1' }],

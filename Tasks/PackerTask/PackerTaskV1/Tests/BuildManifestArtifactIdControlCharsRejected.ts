@@ -3,13 +3,14 @@ import tmrm = require('azure-pipelines-task-lib/mock-run');
 import path = require('path');
 import fs = require('fs');
 import os = require('os');
+import { packerWrites } from './packer-writes';
 
 // #101: a template-controlled artifact_id containing a newline (shell/log
 // injection shape, e.g. an attacker-influenced image name embedding
 // `\nrm -rf /`) must be rejected, not exported as a pipeline output variable
 // that later steps commonly macro-expand into a script.
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkr-manifest-injection-'));
-fs.writeFileSync(
+packerWrites(
     path.join(workDir, 'manifest.json'),
     JSON.stringify({ builds: [{ name: 'last', artifact_id: 'ami-0123\nrm -rf /' }] })
 );
