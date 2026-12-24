@@ -22,6 +22,11 @@ export class ParentCommandHandler {
         }
     }
 
+    /** Asks a running Packer process to stop; undefined when there is none to wait for. */
+    public interruptRunningCommand(): Promise<void> | undefined {
+        return this.activeHandler?.interruptRunningCommand();
+    }
+
     public emergencyCleanup(): void {
         // clearTrackedVariables() is keyed on global tracked-variable state, not
         // the active handler, so it is always safe to call. Only temp-file
