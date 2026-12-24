@@ -7,6 +7,8 @@ import { templateRefersToVariable } from './template-references';
 import { sanitizeOutputVariableValue, captureManifestState, setBuildOutputs } from './output-variables';
 import { applyPassthroughEnvironmentVariables } from './environment-variable-policy';
 import { getSecureVarFileArgs } from './secure-file-loader';
+import { assertPluginSource, assertPluginVersion, assertPositional } from './positional-arguments';
+import { isJsonTemplate, replaceFile } from './fix-output';
 import { EnvironmentVariableHelper, generateIdToken, getBoolInputDefaultTrue, readSecretInput, readUrlInput } from '@4cloudguru/pipeline-task-ado';
 import tasks = require('azure-pipelines-task-lib/task');
 import path = require('path');
@@ -42,7 +44,7 @@ export abstract class BasePackerCommandHandler {
 
     /** The trailing template path/dir argument. Defaults to the current directory. */
     protected getTemplatePath(): string {
-        return tasks.getInput("templatePath") || '.';
+        return assertPositional('templatePath', tasks.getInput("templatePath") || '.');
     }
 
 
@@ -462,6 +464,14 @@ export abstract class BasePackerCommandHandler {
         throw new Error(`The GitHub service connection '${connection}' did not supply an access token. Remove the connection to use the 'GitHub API token' field instead, or reconfigure the connection.`);
     }
 
+    /** Avoids GitHub API rate limits for the commands that download plugins. */
+    private exportGithubToken(): void {
+        const githubToken = this.resolveGithubToken();
+        if (githubToken) {
+            EnvironmentVariableHelper.setEnvironmentVariable("PACKER_GITHUB_API_TOKEN", githubToken, true, true);
+        }
+    }
+
     // --- Command implementations ---
 
     public async init(): Promise<number> {
@@ -472,11 +482,7 @@ export abstract class BasePackerCommandHandler {
             tool.arg('-upgrade');
         }
 
-        const githubToken = this.resolveGithubToken();
-        if (githubToken) {
-            // Avoids GitHub API rate limits during plugin download.
-            EnvironmentVariableHelper.setEnvironmentVariable("PACKER_GITHUB_API_TOKEN", githubToken, true, true);
-        }
+        this.exportGithubToken();
 
         this.applyCommandOptions(tool);
         tool.arg(this.getTemplatePath());
@@ -568,21 +574,28 @@ export abstract class BasePackerCommandHandler {
         const command = this.createBaseCommand("fmt");
         const tool = this.packerToolHandler.createToolRunner(command);
 
-        // Defaults to check mode: a formatting diff fails the task.
-        if (this.getBoolInputDefaultTrue("fmtCheck")) {
-            tool.arg('-check');
-            tool.arg('-diff');
-        }
-        if (tasks.getBoolInput("fmtWrite", false)) {
-            tool.arg('-write=true');
-        }
+        // Defaults to check mode: a formatting diff fails the task. Packer never writes
+        // under -check, so fmtWrite has to leave it out to do anything (#580).
+        const write = tasks.getBoolInput("fmtWrite", false);
+        const showDiff = this.getBoolInputDefaultTrue("fmtCheck");
+        const check = showDiff && !write;
+        if (check) tool.arg('-check');
+        if (showDiff) tool.arg('-diff');
+        if (write) tool.arg('-write=true');
         if (tasks.getBoolInput("fmtRecursive", false)) {
             tool.arg('-recursive');
         }
         this.applyCommandOptions(tool);
         tool.arg(this.getTemplatePath());
 
-        return tool.execAsync(<IExecOptions>{ cwd: command.workingDirectory });
+        const code = await tool.execAsync(<IExecOptions>{ cwd: command.workingDirectory, ignoreReturnCode: true });
+        if (check && code === 3) {
+            throw new Error("Some files are not formatted; the differences are in the log above. Run 'packer fmt' and commit the result, or set fmtWrite to true to format them in place.");
+        }
+        if (code !== 0) {
+            throw new Error(`packer fmt failed with exit code ${code}.`);
+        }
+        return code;
     }
 
     public async inspect(): Promise<number> {
@@ -644,8 +657,10 @@ export abstract class BasePackerCommandHandler {
             if (!isWithinWorkingDirectory(resolved, command.workingDirectory)) {
                 throw new Error(`fixOutputFile '${outputFile}' resolves outside the working directory (${resolved}) after packer fix ran. Refusing to write.`);
             }
-            if (result.stdout) {
-                tasks.writeFile(resolved, result.stdout);
+            // Packer also prints its errors to stdout, so after a failure only output
+            // that is itself a template may replace the file (#580).
+            if (result.stdout && (result.code === 0 || isJsonTemplate(result.stdout))) {
+                replaceFile(resolved, result.stdout, command.workingDirectory);
                 const safeFixFilePath = sanitizeOutputVariableValue(resolved);
                 if (safeFixFilePath) {
                     tasks.setVariable('fixFilePath', safeFixFilePath, false, true);
@@ -710,11 +725,12 @@ export abstract class BasePackerCommandHandler {
         const tool = this.packerToolHandler.createToolRunner(command);
 
         if (subCommand === 'install' || subCommand === 'remove') {
-            const source = readUrlInput("pluginSource", true);
-            tool.arg(source);
+            tool.arg(assertPluginSource(readUrlInput("pluginSource", true)));
             const version = tasks.getInput("pluginVersion", false);
-            if (version) tool.arg(version);
+            if (version) tool.arg(assertPluginVersion(version));
         }
+        // Installing downloads from the same rate-limited GitHub API as init (#580).
+        if (subCommand === 'install') this.exportGithubToken();
 
         this.applyCommandOptions(tool);
 

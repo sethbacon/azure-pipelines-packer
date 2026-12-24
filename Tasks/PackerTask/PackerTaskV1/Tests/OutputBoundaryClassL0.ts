@@ -148,20 +148,14 @@ describe('Output-boundary defect class (S1 output variables / S2 path writes / S
     it('S3 fix() — the captured fixed template is written and fixFilePath exported even when packer fix exits non-zero (task still fails)', async () => {
         const tr = await runScenario('ClassFixFailureStillWrites');
         assert.ok(tr.failed, report(tr, 'a non-zero packer fix must still fail the task'));
-        // fixFilePath is set ONLY inside `if (result.stdout) { tasks.writeFile(...); ... }`,
-        // so its presence after a code=1 exec proves both that execution continued
-        // past the (previously rejecting) exec AND that the fixed template was still
-        // buffered when the write ran. The on-disk file cannot be asserted here:
-        // mock-task's tasks.writeFile is a documented no-op under the mock runner
-        // (node_modules/azure-pipelines-task-lib/mock-task.js: `function writeFile
-        // (file, data, options) { //do nothing }`).
+        // The file's content after each kind of failure is asserted in CommandInputsL0.
         assert.ok(tr.stdout.includes('variable=fixFilePath'), report(tr, '#203: fixFilePath must still be published'));
         assert.ok(tr.stdout.includes('fixed.json'), report(tr, '#203: the write target must be the resolved fixOutputFile'));
     });
 
     // --- S2: path write sinks ---------------------------------------------
 
-    it('S2 tasks.writeFile(fixOutputFile) — a path escaping the working directory is refused', async () => {
+    it('S2 fixOutputFile — a path escaping the working directory is refused', async () => {
         const tr = await runScenario('FixOutputTraversalReject');
         assert.ok(tr.failed, report(tr, 'a traversing fixOutputFile must fail the task'));
         assert.ok(
@@ -182,7 +176,7 @@ describe('Output-boundary defect class (S1 output variables / S2 path writes / S
         const checks = (fixBody.match(/isWithinWorkingDirectory\(/g) || []).length;
         assert.strictEqual(checks, 2, `fix() must contain a pre-exec AND a post-exec containment check; found ${checks}`);
         const execAt = fixBody.indexOf('execWithStdoutCapture(');
-        const writeAt = fixBody.indexOf('tasks.writeFile(');
+        const writeAt = fixBody.indexOf('replaceFile(');
         const secondCheckAt = fixBody.indexOf('isWithinWorkingDirectory(', fixBody.indexOf('isWithinWorkingDirectory(') + 1);
         assert.ok(execAt < secondCheckAt && secondCheckAt < writeAt, 'the re-check must sit between the exec and the write');
     });

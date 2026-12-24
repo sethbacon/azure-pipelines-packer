@@ -417,7 +417,7 @@
       "label": "GitHub connection",
       "defaultValue": "",
       "required": false,
-      "visibleRule": "command = init",
+      "visibleRule": "command = init || pluginsSubCommand = install",
       "helpMarkDown": "Optional. A GitHub service connection whose token is used as `PACKER_GITHUB_API_TOKEN` to avoid GitHub rate limits when downloading plugins. Preferred over the **GitHub API token** field below: the credential lives in the organization's service-connection store, is rotated there, and never appears in the pipeline definition. Takes precedence when both are set."
     },
     {
@@ -426,7 +426,7 @@
       "label": "GitHub API token",
       "defaultValue": "",
       "required": false,
-      "visibleRule": "command = init",
+      "visibleRule": "command = init || pluginsSubCommand = install",
       "helpMarkDown": "Optional. Sets `PACKER_GITHUB_API_TOKEN` to avoid GitHub rate limits when downloading plugins. Prefer **GitHub connection** above, which keeps the token in the service-connection store instead of the pipeline definition. If you use this field instead, reference a pipeline secret variable (e.g. `$(myGithubTokenSecret)`) rather than pasting a token: a literal value here is stored in the pipeline definition and is visible to anyone who can read it. Ignored when a GitHub connection is set."
     },
     {
@@ -515,7 +515,7 @@
       "defaultValue": "true",
       "required": false,
       "visibleRule": "command = fmt",
-      "helpMarkDown": "Run fmt with -check -diff; a formatting difference fails the task."
+      "helpMarkDown": "Run fmt with -check -diff; a formatting difference fails the task. When **Write formatting changes** is on, the differences are shown and written instead, and do not fail the task."
     },
     {
       "name": "fmtWrite",
@@ -524,7 +524,7 @@
       "defaultValue": "false",
       "required": false,
       "visibleRule": "command = fmt",
-      "helpMarkDown": "Run fmt with -write=true to reformat files in place."
+      "helpMarkDown": "Run fmt with -write=true to reformat files in place. This turns off -check, because Packer does not write files when checking."
     },
     {
       "name": "fmtRecursive",
@@ -560,7 +560,7 @@
       "defaultValue": "",
       "required": false,
       "visibleRule": "command = fix",
-      "helpMarkDown": "Optional. Write the fixed template to this file instead of stdout."
+      "helpMarkDown": "Optional. Write the fixed template to this file instead of stdout. If Packer fails without printing a template, the file is left as it was."
     },
     {
       "name": "hclOutputFile",

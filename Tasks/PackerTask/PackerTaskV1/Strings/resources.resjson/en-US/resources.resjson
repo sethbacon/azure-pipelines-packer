@@ -4,5 +4,8 @@
   "loc.description": "Run a Packer command to build machine images on Azure, AWS, GCP, OCI, vSphere, and local builders.",
   "loc.instanceNameFormat": "Packer $(command)",
   "loc.messages.PackerToolNotFound": "Packer was not found on the agent. Add the Pipeline Packer tool installer task before this task, or ensure packer is on the PATH.",
-  "loc.messages.Error_FederatedTokenAcquisitionFailed": "Failed to acquire federated token for the service connection."
+  "loc.messages.Error_FederatedTokenAcquisitionFailed": "Failed to acquire federated token for the service connection.",
+  "loc.input.help.fmtCheck": "Run fmt with -check -diff; a formatting difference fails the task. When **Write formatting changes** is on, the differences are shown and written instead, and do not fail the task.",
+  "loc.input.help.fmtWrite": "Run fmt with -write=true to reformat files in place. This turns off -check, because Packer does not write files when checking.",
+  "loc.input.help.fixOutputFile": "Optional. Write the fixed template to this file instead of stdout. If Packer fails without printing a template, the file is left as it was."
 }

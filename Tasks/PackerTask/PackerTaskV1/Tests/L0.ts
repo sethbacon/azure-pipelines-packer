@@ -30,6 +30,7 @@ import './PrototypeSafeLookupClassL0';
 // that would notice a dispatcher Node's fetch cannot use (undici 8 under Node 24).
 import './ProxyDispatcherL0';
 import './SecureVarFileGrammarL0';
+import './CommandInputsL0';
 
 describe('PackerTask Test Suite', function () {
 
