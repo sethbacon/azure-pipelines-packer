@@ -21,6 +21,12 @@ tr.setInput('requireGpgSignature', 'false');
 
 tr.registerMock('os', { type: () => 'Linux', arch: () => 'x64', tmpdir: () => '/tmp' });
 
+tr.registerMock('dns', {
+    promises: {
+        lookup: async (_host: string, _opts: unknown) => [{ address: '93.184.216.34', family: 4 }]
+    }
+});
+
 tr.registerMock('./http-client', {
     fetchJson: async (url: string) => { throw new Error('hashicorp path should not call fetchJson: ' + url); },
     downloadToFile: async () => { },

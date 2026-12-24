@@ -98,14 +98,20 @@ describe('PackerInstaller Test Suite', function () {
         });
     }
 
-    function expectFailure(file: string) {
+    // `reason` is required: a fixture whose mocks are incomplete also "fails", on a
+    // missing function or a DNS lookup, without ever reaching the check it is named
+    // after. Ten of these rows passed that way for months (#575). The fixtures' own
+    // extract/cache mocks throw different messages, so matching the reason also shows
+    // that the run stopped before the binary was unpacked.
+    function expectFailure(file: string, reason: string) {
         it(file, async () => {
             const tp = path.join(__dirname, `${file}.js`);
             const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
             await tr.runAsync();
             runValidations(() => {
                 assert.ok(tr.failed, 'task should have failed');
-                assert.ok(tr.errorIssues.length > 0, 'should have an error issue');
+                const issues = tr.errorIssues.join('\n');
+                assert.ok(issues.includes(reason), `expected the failure to be '${reason}'. errors: ${issues}`);
             }, tr);
         });
     }
@@ -132,7 +138,7 @@ describe('PackerInstaller Test Suite', function () {
             );
         }, tr);
     });
-    expectFailure('EntryPointVerifyFail');
+    expectFailure('EntryPointVerifyFail', 'packer failed with return code: 1');
 
     expectSuccess('CachedInstallSuccess');
     expectSuccess('RegistrySpecificVersionSuccess');
@@ -160,13 +166,13 @@ describe('PackerInstaller Test Suite', function () {
     expectSuccess('CacheHitHashMatchSuccess');   // #136: cache-hit re-verification matches recorded hash
 
     // --- Failure cases ---
-    expectFailure('InsecureUrlReject');
-    expectFailure('Sha256VerificationFail');
-    expectFailure('InvalidVersionFail');
-    expectFailure('GpgSignatureRequiredButMissing');
-    expectFailure('RegistryEmptySha256Rejected');
-    expectFailure('RegistryInsecureDownloadUrlReject');
-    expectFailure('RegistryUrlInvalidReject');   // #139: insecure/malformed registryUrl input rejected before any fetch
+    expectFailure('InsecureUrlReject', 'mirrorBaseUrl must use https://');
+    expectFailure('Sha256VerificationFail', 'loc_mock_Sha256VerificationFailed aabbccdd00112233aabbccdd00112233aabbccdd00112233aabbccdd00112233 0000000000000000000000000000000000000000000000000000000000000000');
+    expectFailure('InvalidVersionFail', 'loc_mock_InputVersionNotValidSemanticVersion not-a-version');
+    expectFailure('GpgSignatureRequiredButMissing', 'packer_1.12.0_SHA256SUMS.sig) and signature verification is required');
+    expectFailure('RegistryEmptySha256Rejected', 'the registry did not provide a sha256');
+    expectFailure('RegistryInsecureDownloadUrlReject', 'loc_mock_InsecureUrlRejected http://storage.example.com/');
+    expectFailure('RegistryUrlInvalidReject', 'registryUrl must use https://');   // #139: insecure/malformed registryUrl input rejected before any fetch
     // azure-pipelines-terraform#1110 finding 2, suite-scope residual: every consumer
     // concatenates a fixed API path onto registryUrl, so a query string or a
     // non-empty fragment in the base silently retargets the request. Asserted on
@@ -201,16 +207,16 @@ describe('PackerInstaller Test Suite', function () {
             }, tr);
         });
     }
-    expectFailure('CacheHitHashMismatchFail');   // #136: cache-hit re-verification catches local tampering/corruption
-    expectFailure('MirrorMissingChecksumFail');
-    expectFailure('MirrorChecksumCapitalTrueFail');  // #331: 'True' from unquoted YAML must keep verification ON
-    expectFailure('RegistryMirrorNameInvalidReject');
-    expectFailure('MirrorSumsMissingEntryFail');       // #111: SUMS published but our artifact isn't listed in it
-    expectFailure('MirrorSumsMissingEntryGpgRequiredFail'); // #338: signed SUMS omits the artifact -> requireGpgSignature must still refuse
+    expectFailure('CacheHitHashMismatchFail', 'loc_mock_Sha256VerificationFailed');   // #136: cache-hit re-verification catches local tampering/corruption
+    expectFailure('MirrorMissingChecksumFail', 'the mirror did not publish a SHA256SUMS file');
+    expectFailure('MirrorChecksumCapitalTrueFail', 'the mirror did not publish a SHA256SUMS file');  // #331: 'True' from unquoted YAML must keep verification ON
+    expectFailure('RegistryMirrorNameInvalidReject', "registryMirrorName '../../etc/passwd' is not a valid URL path segment");
+    expectFailure('MirrorSumsMissingEntryFail', "packer_1.12.0_linux_amd64.zip is not listed in the mirror's SHA256SUMS");       // #111: SUMS published but our artifact isn't listed in it
+    expectFailure('MirrorSumsMissingEntryGpgRequiredFail', "is not listed in the mirror's signed SHA256SUMS"); // #338: signed SUMS omits the artifact -> requireGpgSignature must still refuse
 
     // --- Mirror GPG (now honored) + typed-error classification ---
-    expectFailure('MirrorGpgRequiredMissingFail');   // requireGpgSignature default true + .sig missing -> fail
-    expectFailure('MirrorSha256MismatchFail');       // genuine mismatch is fatal even with requireChecksum=false
+    expectFailure('MirrorGpgRequiredMissingFail', 'packer_1.12.0_SHA256SUMS.sig) and signature verification is required');   // requireGpgSignature default true + .sig missing -> fail
+    expectFailure('MirrorSha256MismatchFail', 'loc_mock_Sha256VerificationFailed aaaaaaaa00112233');       // genuine mismatch is fatal even with requireChecksum=false
 
     // --- Mirror egress refusals: assert WHICH message the operator gets, not just
     // that the task failed. The mock task-lib renders loc() as `loc_mock_<KEY>
@@ -322,8 +328,8 @@ describe('PackerInstaller Test Suite', function () {
 
     // --- 'latest' checkpoint resolution fails closed: neither an unreachable API
     // (#78) nor a malformed response (#106) may silently install a pinned version ---
-    expectFailure('HashiCorpLatestCheckpointDownFail');
-    expectFailure('HashiCorpLatestCheckpointInvalidResponseFail');
+    expectFailure('HashiCorpLatestCheckpointDownFail', 'loc_mock_PackerVersionNotFound (network down)');
+    expectFailure('HashiCorpLatestCheckpointInvalidResponseFail', 'HashiCorp checkpoint API returned invalid response: missing current_version');
 
     // --- Finding 0 of #342: checkpoint/registry JSON fields were validated only
     // for truthiness, never type -- {"current_version": 12345} passed the old
@@ -372,7 +378,7 @@ describe('PackerInstaller Test Suite', function () {
 
     // --- GPG fetch-failure classification: only a genuine 404 may downgrade when
     // requireGpgSignature=false; a transient failure stays fatal (#106) ---
-    expectFailure('GpgSigTransientErrorFail');
+    expectFailure('GpgSigTransientErrorFail', 'Failed to fetch .sig: HTTP 503');
 
     // --- Verification opt-out toggles: must skip-and-install WITH a warning ---
     it('MirrorChecksumOptOutSuccess', async () => {
@@ -569,7 +575,7 @@ describe('PackerInstaller Test Suite', function () {
             );
         }, tr);
     });
-    expectFailure('GpgRealVerifyTamperedFail');
+    expectFailure('GpgRealVerifyTamperedFail', 'GPG signature verification failed for SHA256SUMS');
     expectSuccess('GpgMultiSignatureFirstInvalidSuccess');   // #137: valid signature at index > 0 must not be ignored
 
     it('the embedded HashiCorp public key still parses with the current openpgp version', async () => {

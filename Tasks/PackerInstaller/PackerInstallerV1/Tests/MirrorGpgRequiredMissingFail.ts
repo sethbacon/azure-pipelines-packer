@@ -14,11 +14,13 @@ const EXPECTED_SHA256 = 'aabbccdd00112233aabbccdd00112233aabbccdd00112233aabbccd
 tr.setInput('packerVersion', '1.12.0');
 tr.setInput('downloadSource', 'mirror');
 tr.setInput('mirrorBaseUrl', 'https://artifacts.example.com/hashicorp/packer');
+tr.setInput('mirrorAllowedHosts', 'artifacts.example.com'); // no DNS lookup, so the run reaches the check under test
 // requireGpgSignature left unset -> defaults to true (fail-closed).
 
-tr.registerMock('os', { type: () => 'Linux', arch: () => 'x64' });
+tr.registerMock('os', { type: () => 'Linux', arch: () => 'x64', tmpdir: () => '/tmp' });
 
 tr.registerMock('./http-client', {
+    downloadToFile: async () => { },
     fetchJson: async (url: string) => { throw new Error('Mirror path should not call fetchJson: ' + url); },
     fetchTextAllow404: async (_url: string) => `${EXPECTED_SHA256}  packer_1.12.0_linux_amd64.zip\n`,
     // .sig genuinely absent (404) -> real gpg-verifier with requireGpg=true must throw.

@@ -14,11 +14,13 @@ const ACTUAL_HASH = 'bbbbbbbb00112233bbbbbbbb00112233bbbbbbbb00112233bbbbbbbb001
 tr.setInput('packerVersion', '1.12.0');
 tr.setInput('downloadSource', 'mirror');
 tr.setInput('mirrorBaseUrl', 'https://artifacts.example.com/hashicorp/packer');
+tr.setInput('mirrorAllowedHosts', 'artifacts.example.com'); // no DNS lookup, so the run reaches the check under test
 tr.setInput('requireChecksum', 'false');
 
-tr.registerMock('os', { type: () => 'Linux', arch: () => 'x64' });
+tr.registerMock('os', { type: () => 'Linux', arch: () => 'x64', tmpdir: () => '/tmp' });
 
 tr.registerMock('./http-client', {
+    downloadToFile: async () => { },
     fetchJson: async (url: string) => { throw new Error('Mirror path should not call fetchJson: ' + url); },
     // SUMS published, lists our file with SUMS_HASH...
     fetchTextAllow404: async (_url: string) => `${SUMS_HASH}  packer_1.12.0_linux_amd64.zip\n`

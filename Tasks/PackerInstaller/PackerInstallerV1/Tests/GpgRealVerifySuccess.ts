@@ -38,6 +38,12 @@ async function main() {
         tmpdir: () => '/tmp'
     });
 
+    tr.registerMock('dns', {
+        promises: {
+            lookup: async (_host: string, _opts: unknown) => [{ address: '93.184.216.34', family: 4 }]
+        }
+    });
+
     tr.registerMock('./http-client', {
         fetchJson: async (url: string) => { throw new Error('Should not fetchJson on hashicorp path: ' + url); },
         downloadToFile: async () => { },
