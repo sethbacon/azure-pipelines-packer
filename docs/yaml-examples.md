@@ -486,6 +486,8 @@ When the `build` step has a `manifestFile`, the last build's artifact id is publ
 
 `manifestFilePath` (from `build`) and `fixFilePath` (from `fix`) are output variables too and are read the same way, for example `$(imageBuild.manifestFilePath)`.
 
+`artifactId` is limited to characters that are safe to substitute into a script; an id with spaces or shell characters is [not published](troubleshooting.md#artifactid-output-variable-is-empty). `manifestFilePath` and `fixFilePath` can contain spaces, so quote them.
+
 To use the value in **another job**, map it into a variable there. The producing job needs an id (`buildImage` here) and the consuming job must depend on it:
 
 ```yaml

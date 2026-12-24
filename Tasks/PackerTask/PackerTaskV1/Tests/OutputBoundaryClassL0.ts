@@ -1,3 +1,4 @@
+import { isSafeArtifactId } from '../src/output-variables';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -57,6 +58,33 @@ function outputVariablesSource(): string {
 function report(tr: ttm.MockTestRunner, message: string): string {
     return `${message}\n--- STDOUT ---\n${tr.stdout}\n--- STDERR ---\n${tr.stderr}`;
 }
+
+describe('artifactId grammar (#101)', () => {
+    const accepted = [
+        'ami-0123456789',
+        'us-east-1:ami-0a1,us-west-2:ami-0b2',
+        '/subscriptions/0000/resourcegroups/my_rg/providers/microsoft.compute/images/web-1.2.3',
+        'https://account.blob.core.windows.net/system/microsoft.compute/images/a.vhd',
+        'ocid1.image.oc1.phx.aaaabbbb',
+        'registry.example.com/team/app@sha256:0a1b2c',
+        '12345678',
+        'a'.repeat(1024),
+    ];
+    const refused = [
+        '', '-force', '--ids=x', 'ami-1 -force', 'ami-1;id', 'ami-1|id', 'ami-1&id', 'ami-1`id`', 'ami-1$(id)', 'ami-1(id)',
+        'ami-1"', "ami-1'", 'ami-1>x', 'ami-1%PATH%', 'ami-1\nx', 'ami-1\n', 'ami-1\r', 'ami-1\0', '~/x', '@x', 'im\u00e1gen', 'a'.repeat(1025),
+    ];
+    for (const id of accepted) it(`accepts ${JSON.stringify(id.slice(0, 60))}`, () => assert.strictEqual(isSafeArtifactId(id), true));
+    for (const id of refused) it(`refuses ${JSON.stringify(id.slice(0, 60))} (${id.length})`, () => assert.strictEqual(isSafeArtifactId(id), false));
+
+    it('a shell payload in the manifest is not published, and the warning says why', async () => {
+        const tr = await runScenario('ClassArtifactIdShellMetacharacters');
+        assert.ok(tr.succeeded, report(tr, 'the build itself should still succeed'));
+        assert.ok(tr.stdout.includes('variable=manifestFilePath'), report(tr, 'manifestFilePath is unaffected'));
+        assert.ok(!tr.stdout.includes('variable=artifactId'), report(tr, 'artifactId must not carry shell metacharacters'));
+        assert.ok(tr.warningIssues.some((w) => /failed output-variable validation.*letters, digits/.test(w)), report(tr, 'the warning must name the accepted characters'));
+    });
+});
 
 describe('Output-boundary defect class (S1 output variables / S2 path writes / S3 dropped crossings / S4 unbounded parse)', function () {
 
