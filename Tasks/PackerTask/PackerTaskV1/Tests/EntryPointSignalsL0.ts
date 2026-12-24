@@ -12,7 +12,7 @@ import { writeSecretFile, EnvironmentVariableHelper } from '@4cloudguru/pipeline
  * CLASS TEST — "the declared task.json execution entry point is never loaded by
  * any test" (#189), for PackerTaskV1's src/index.ts.
  *
- * src/index.ts is the file task.json's Node24/Node20_1 handlers point the ADO
+ * src/index.ts is the file task.json's Node24 handler points the ADO
  * agent at. It was excluded from the coverage metric (.nycrc.json) and executed
  * by nothing: Tests/RunCommand.ts re-implemented it instead of running it, so
  * the four abnormal-termination listeners registered here — the documented

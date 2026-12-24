@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Node20_1 handler smoke gate: runs a task's COMPILED entry point (src/index.js)
+// Compiled-task smoke gate: runs a task's COMPILED entry point (src/index.js)
 // with no task inputs, under whichever Node is running this script, and fails
 // unless the run ended inside the task's OWN error handling.
 //
@@ -11,7 +11,7 @@
 // dependency that does not load on this Node, say -- ends the run with exit
 // code 0. That is how undici 8, which cannot load on Node 20, passed
 // `node src/index.js` in both Build and Test jobs while both tasks were
-// unusable on the Node20_1 handler.
+// unusable on the Node 20 handler they then had.
 //
 // WHAT PASSES. With no INPUT_* variables a task's run() reaches its own
 // try/catch and records a caught Failed result, usually "Input required:
