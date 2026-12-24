@@ -2,6 +2,14 @@ import tasks = require('azure-pipelines-task-lib/task');
 import { ParentCommandHandler } from './parent-handler';
 import path = require('path');
 
+/**
+ * Upper bound on waiting for Packer after a cancellation. In practice the agent decides:
+ * it follows SIGINT with SIGTERM after PROCESS_SIGINT_TIMEOUT (7.5 seconds by default)
+ * and kills the process tree after PROCESS_SIGTERM_TIMEOUT (2.5 seconds). This matches
+ * the default five-minute cancelTimeoutInMinutes, for agents where the first is raised.
+ */
+const CANCEL_WAIT_MS = 5 * 60 * 1000;
+
 async function run() {
     // Finding 2 of #342: everything from here down to the first `await` runs
     // synchronously, so a throw anywhere in it previously bypassed this task's
@@ -40,10 +48,40 @@ async function run() {
     // otherwise pipeline cancellation could leave this process lingering
     // instead of terminating promptly (#106). Kept separate from `cleanup`
     // (used with no arguments below) since it needs the signal name to re-raise.
-    const handleTerminationSignal = (signal: NodeJS.Signals) => {
+    //
+    // A running Packer is told to stop and waited for BEFORE the credentials are removed
+    // (#574): it needs both the signal and its key files to destroy the temporary VMs,
+    // disks and resource groups it created. A second signal is the agent saying time is
+    // up, so it stops waiting; removing the credentials then matters more, because the
+    // agent's next step is a kill that this process cannot intercept.
+    let waitingForPacker = false;
+    let terminated = false;
+    const terminate = (signal: NodeJS.Signals) => {
+        if (terminated) return;
+        terminated = true;
         cleanup();
-        process.removeListener(signal, handleTerminationSignal);
+        process.removeListener('SIGTERM', handleTerminationSignal);
+        process.removeListener('SIGINT', handleTerminationSignal);
         process.kill(process.pid, signal);
+    };
+    const handleTerminationSignal = (signal: NodeJS.Signals) => {
+        if (waitingForPacker) {
+            console.log('Packer had not finished stopping when the agent ended the grace period. Check for temporary build resources that were left behind. To allow more time, set the PROCESS_SIGINT_TIMEOUT pipeline variable (milliseconds).');
+            terminate(signal);
+            return;
+        }
+        const exited = parentHandler.interruptRunningCommand();
+        if (!exited) {
+            terminate(signal);
+            return;
+        }
+        waitingForPacker = true;
+        console.log('Cancelled. Waiting for Packer to stop and remove its temporary build resources.');
+        const timer = setTimeout(() => terminate(signal), CANCEL_WAIT_MS);
+        void exited.then(() => {
+            clearTimeout(timer);
+            terminate(signal);
+        });
     };
     process.on('SIGTERM', handleTerminationSignal);
     process.on('SIGINT', handleTerminationSignal);

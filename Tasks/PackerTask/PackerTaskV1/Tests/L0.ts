@@ -4,6 +4,7 @@ import * as path from 'path';
 import { ParentCommandHandler } from '../src/parent-handler';
 import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
 import './ProxyParityL0';
+import './TemplateReferencesL0';
 import './PassthroughEnvClassificationL0';
 import './RoleSessionNameManifestL0';
 import './DocsTaskNamesL0';
@@ -16,6 +17,7 @@ import './OciWifBranchL0';
 import './PathContainmentL0';
 import './GithubTokenResolutionL0';
 import './EntryPointSignalsL0';
+import './InterruptRunningL0';
 import './OutputBoundaryClassL0';
 // This extension's half of azure-pipelines-terraform#867's class: a credential
 // input left as `type: string` is stored in the pipeline definition in cleartext.
@@ -193,6 +195,19 @@ describe('PackerTask Test Suite', function () {
             tr.stdout.indexOf('AzureWif MINTED_TOKEN') < 0,
             'no OIDC token may be minted for a rejected run; stdout: ' + tr.stdout,
         );
+    });
+
+    // #332: declared but unused is the same fall-through as undeclared.
+    it('warns when the template declares the credential variable but never uses it', async () => {
+        const unused = new ttm.MockTestRunner(path.join(__dirname, 'AzureWifUnreferencedVariableWarns.js'));
+        await unused.runAsync();
+        assert.ok(unused.succeeded, unused.stdout);
+        assert.ok(unused.stdout.includes('never refers to var.arm_client_jwt'), unused.stdout);
+
+        const used = new ttm.MockTestRunner(path.join(__dirname, 'AzureWifReferencedVariableQuiet.js'));
+        await used.runAsync();
+        assert.ok(used.succeeded, used.stdout);
+        assert.ok(!used.stdout.includes('never refers to'), used.stdout);
     });
 
     // #332: a probe that cannot read the template is 'could not determine', not

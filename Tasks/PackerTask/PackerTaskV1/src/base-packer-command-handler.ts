@@ -3,6 +3,7 @@ import { ToolRunner, IExecOptions } from 'azure-pipelines-task-lib/toolrunner';
 import { PackerBaseCommandInitializer, PackerAuthorizationCommandInitializer } from './packer-commands';
 import { TempSecretFileManager } from './temp-secret-file-manager';
 import { isWithinWorkingDirectory } from './path-containment';
+import { templateRefersToVariable } from './template-references';
 import { sanitizeOutputVariableValue, captureManifestState, setBuildOutputs } from './output-variables';
 import { applyPassthroughEnvironmentVariables } from './environment-variable-policy';
 import { getSecureVarFileArgs } from './secure-file-loader';
@@ -338,6 +339,12 @@ export abstract class BasePackerCommandHandler {
                 `  variable "${variableName}" {\n    type      = string\n    default   = ""\n    sensitive = true\n  }\n`,
             );
         }
+
+        // Declared but never used is the same fall-through by another route. A warning,
+        // not a refusal: this is a text scan, so it can only say that no reference exists.
+        if (templateRefersToVariable(templatePath, this.getWorkingDirectory(), variableName) === false) {
+            tasks.warning(`The template at '${templatePath}' declares 'variable "${variableName}"' but never refers to var.${variableName}, so the ${credentialDescription} this task injects is not used and the build may authenticate as the agent's own identity instead of the service connection. Wire it into the source block.`);
+        }
     }
 
     /**
@@ -373,6 +380,11 @@ export abstract class BasePackerCommandHandler {
      */
     public cleanupTempFiles(): void {
         this.tempSecretFiles.cleanup();
+    }
+
+    /** See IPackerToolHandler.interruptRunning. */
+    public interruptRunningCommand(): Promise<void> | undefined {
+        return this.packerToolHandler.interruptRunning();
     }
 
     // --- Dispatch ---

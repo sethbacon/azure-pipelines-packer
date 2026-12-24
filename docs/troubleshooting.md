@@ -66,6 +66,14 @@ WIF token generation requires the pipeline to allow OAuth token access and the s
 
 The ADO OIDC token used for Workload Identity Federation is fetched once at the start of the command and is never refreshed, and the cloud credential exchanged from it is time-limited too. A Packer build that outlives them will fail with an authentication error partway through — for Azure specifically, `AADSTS700024: Client assertion is not within its valid time range`. This is not a misconfiguration: it is a lifetime limitation of the one-shot WIF token exchange. For long-running builds, switch to a Managed Identity-backed connection (Azure), a static-key connection (AWS), or the API-key scheme (OCI). Raising the AWS role's maximum session duration does **not** help. See [Long-running builds and WIF token lifetime](wif-setup.md#long-running-builds-and-wif-token-lifetime) for the lifetimes and the options on all four providers.
 
+## Resources are left behind after a build is cancelled
+
+When a run is cancelled, the task tells Packer to stop and waits while it deletes the temporary VMs, disks and resource groups it created. The agent limits that wait: by default it sends a second signal after 7.5 seconds and kills the process 2.5 seconds later, which is often too short for a cloud provider to delete a VM.
+
+To allow more time, set the `PROCESS_SIGINT_TIMEOUT` pipeline variable to a number of milliseconds, for example `240000` for four minutes. Keep it below the job's `cancelTimeoutInMinutes` (five minutes by default) and raise that too if you need longer. The task itself stops waiting after five minutes.
+
+If the log says that Packer had not finished stopping, look for resources with a `packer` or `pkr` prefix in the cloud account.
+
 ## `artifactId` output variable is empty
 
 `artifactId` is only set when `manifestFile` points at the output of a [`manifest` post-processor](https://developer.hashicorp.com/packer/docs/post-processors/manifest) in your template. Add the post-processor and set `manifestFile` to its `output` path.

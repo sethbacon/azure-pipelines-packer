@@ -222,6 +222,51 @@ describe('index.ts abnormal-termination listeners — emergency cleanup then ter
         });
     }
 
+    describe('while Packer is running (#574)', () => {
+        let packerExited: () => void;
+        let interrupts: number;
+
+        beforeEach(() => {
+            interrupts = 0;
+            const hang = pch.execute;
+            pch.execute = function (): Promise<number> {
+                const pending = hang.call(this);
+                const exited = new Promise<void>(resolve => { packerExited = resolve; });
+                // The seam is the tool handler: everything above it is the real code.
+                this.activeHandler.packerToolHandler.interruptRunning = () => { interrupts++; return exited; };
+                return pending;
+            };
+        });
+
+        it('interrupts Packer and keeps its credentials until it has exited', async () => {
+            loadIndexAndConfirmHandlerStarted();
+            process.emit('SIGINT', 'SIGINT');
+
+            assert.strictEqual(interrupts, 1, 'Packer must be asked to stop');
+            assert.strictEqual(fs.existsSync(credentialFile), true, 'Packer still needs the key file to delete its resources');
+            assert.deepStrictEqual(killCalls, [], 'the task must not exit while Packer is cleaning up');
+
+            packerExited();
+            await new Promise(resolve => setImmediate(resolve));
+            assert.strictEqual(fs.existsSync(credentialFile), false, 'the credentials must go once Packer has exited');
+            assert.deepStrictEqual(killCalls, [{ pid: process.pid, signal: 'SIGINT' }]);
+        });
+
+        it('stops waiting and removes the credentials at once on a second signal', async () => {
+            loadIndexAndConfirmHandlerStarted();
+            process.emit('SIGINT', 'SIGINT');
+            process.emit('SIGTERM', 'SIGTERM');
+
+            assert.strictEqual(interrupts, 1, 'a second interrupt would make Packer quit without cleaning up');
+            assert.strictEqual(fs.existsSync(credentialFile), false);
+            assert.deepStrictEqual(killCalls, [{ pid: process.pid, signal: 'SIGTERM' }]);
+
+            packerExited();
+            await new Promise(resolve => setImmediate(resolve));
+            assert.strictEqual(killCalls.length, 1, 'the late exit must not terminate a second time');
+        });
+    });
+
     it('SIGTERM/SIGINT listeners remove themselves before re-raising, restoring default disposition (#106)', () => {
         loadIndexAndConfirmHandlerStarted();
         const before = process.listenerCount('SIGTERM');

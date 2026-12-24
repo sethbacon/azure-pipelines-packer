@@ -40,8 +40,20 @@ const SHA256_HEX_PATTERN = /^[a-fA-F0-9]{64}$/;
  * and registry sources can legitimately return an unverified artifact when the
  * operator opted out (requireChecksum=false), and the caller must not record a
  * cache-integrity hash for one of those.
+ *
+ * `signed` is true only when a GPG signature by the pinned HashiCorp key covered the
+ * checksum. A checksum alone is the source's own word for the file.
  */
-type DownloadedZip = { zipPath: string; verified: boolean };
+type DownloadedZip = { zipPath: string; verified: boolean; signed: boolean };
+
+/**
+ * How a cached binary was verified, stored beside its hash (#136). `sources` lists the
+ * sources whose checksum it has matched; it only matters when `signed` is false.
+ */
+type CacheTrust = { sha256: string; signed: boolean; sources: string[] };
+
+/** Far above any real trust record. A larger file is not one, and is not read. */
+const CACHE_TRUST_MAX_BYTES = 64 * 1024;
 
 /**
  * A downloaded artifact's hash did not match the expected checksum. Always fatal —
@@ -223,13 +235,14 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
     // "verified" on something nothing ever verified, and every later cache hit
     // would then pass its re-verification (#136).
     let verified = false;
+    let signed = false;
     if (!cachedToolPath) {
         let zipPath: string;
         switch (downloadSource) {
             case "registry": {
                 const registryUrl = await getValidatedRegistryUrl();
                 const mirrorName = getValidatedMirrorName();
-                ({ zipPath, verified } = await downloadZipFromRegistry(version, registryUrl, mirrorName));
+                ({ zipPath, verified, signed } = await downloadZipFromRegistry(version, registryUrl, mirrorName));
                 // Strip any embedded basic-auth userinfo before persisting the source
                 // into a downstream-readable pipeline variable (setSecret masks logs,
                 // not a stored variable's value).
@@ -238,12 +251,12 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
             }
             case "mirror": {
                 const mirrorBaseUrl = assertPlainUrlBase('mirrorBaseUrl', readUrlInput("mirrorBaseUrl", true), 'allow');
-                ({ zipPath, verified } = await downloadZipFromMirror(version, mirrorBaseUrl));
+                ({ zipPath, verified, signed } = await downloadZipFromMirror(version, mirrorBaseUrl));
                 tasks.setVariable('packerDownloadedFrom', `mirror:${redactUrlUserInfo(mirrorBaseUrl)}`);
                 break;
             }
             default: { // "hashicorp"
-                ({ zipPath, verified } = await downloadZipFromHashiCorp(version));
+                ({ zipPath, verified, signed } = await downloadZipFromHashiCorp(version));
                 tasks.setVariable('packerDownloadedFrom', 'hashicorp');
             }
         }
@@ -275,7 +288,9 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
     //      agent's tool cache.
     //   2. When no usable hash was recorded (cached before this check existed, cached
     //      by a run with verification disabled, or the record is unreadable/malformed),
-    //      escalate: re-download through the same source and require a byte match.
+    //      or the job that recorded it verified LESS than this one demands (see
+    //      cacheTrustSatisfiesThisJob), escalate: re-download through the same source
+    //      and require a byte match.
     //
     // forceOnlineReverification (default false) escalates to layer 2 even when layer 1
     // passes, for an operator who does not accept the co-located sidecar's trust
@@ -285,15 +300,18 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
     if (wasCached) {
         const forceReverify = tasks.getBoolInput("forceOnlineReverification", false);
         const recordVerified = await verifyCachedBinaryHash(packerPath);
-        if (!recordVerified || forceReverify) {
+        const trustSatisfied = recordVerified && cacheTrustSatisfiesThisJob(packerPath, downloadSource);
+        if (!recordVerified || !trustSatisfied || forceReverify) {
             await reverifyUnmarkedCacheEntry(
                 `packer ${version}`,
                 packerPath,
                 () => downloadVerifiedZipForReverify(downloadSource, version),
-                recordVerified ? 'forced' : 'unmarked',
+                getSourceId(downloadSource),
+                !recordVerified ? 'unmarked' : forceReverify ? 'forced' : 'weaker-policy',
             );
         }
     } else if (verified) {
+        recordCacheTrust(packerPath, signed, getSourceId(downloadSource));
         recordCachedBinaryHash(packerPath);
     }
 
@@ -398,7 +416,7 @@ async function downloadZipFromHashiCorp(version: string): Promise<DownloadedZip>
         tasks.warning(tasks.loc("GpgVerificationSkippedChecksumOnly"));
     }
 
-    return { zipPath, verified: true };
+    return { zipPath, verified: true, signed: gpgVerified };
 }
 
 async function downloadZipFromRegistry(version: string, registryUrl: string, mirrorName: string): Promise<DownloadedZip> {
@@ -492,7 +510,7 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
         // visibleRule, which is UI-only). Say so rather than reporting a bare
         // success that reads identically to the GPG-anchored paths (#1024).
         tasks.warning(tasks.loc("RegistryTrustAnchorIsChecksumOnly", safeInfoUrl));
-        return { zipPath, verified: true };
+        return { zipPath, verified: true, signed: false };
     }
     if (requireChecksum) {
         // A reachable registry deterministically withholding required material is a
@@ -501,7 +519,7 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
         throw new VerificationFailure(`Checksum verification is required but the registry did not provide a sha256 for ${safeInfoUrl}. Set 'requireChecksum' to false to trust the registry's server-side verification only.`);
     }
     tasks.warning(`The registry returned no sha256 for ${safeInfoUrl}; the binary is installed WITHOUT any local integrity verification (no checksum and the registry source performs no GPG check) — you are trusting the registry's server-side verification and TLS alone. Set 'requireChecksum' to true to require a local check.`);
-    return { zipPath, verified: false };
+    return { zipPath, verified: false, signed: false };
 }
 
 async function downloadZipFromMirror(version: string, mirrorBaseUrl: string): Promise<DownloadedZip> {
@@ -563,7 +581,7 @@ async function downloadZipFromMirror(version: string, mirrorBaseUrl: string): Pr
             throw new VerificationFailure(`GPG signature verification is required but the mirror published no SHA256SUMS file to verify (${safeSha256SumsUrl}). Set 'requireGpgSignature' to false for mirrors that do not serve signed checksums.`);
         }
         tasks.warning(`The mirror published no SHA256SUMS file (${safeSha256SumsUrl}); the binary is installed WITHOUT any local integrity verification. Set 'requireChecksum' to true to require it.`);
-        return { zipPath, verified: false };
+        return { zipPath, verified: false, signed: false };
     }
 
     // SUMS is present: honor requireGpgSignature on the mirror path too (previously
@@ -608,7 +626,7 @@ async function downloadZipFromMirror(version: string, mirrorBaseUrl: string): Pr
                 throw new VerificationFailure(`GPG signature verification is required but ${zipFileName} is not listed in the mirror's signed SHA256SUMS (${safeSha256SumsUrl}), so no signature covers the downloaded archive. Set 'requireGpgSignature' to false to install a mirror artifact the signed checksums do not cover.`);
             }
             tasks.warning(`${zipFileName} is not listed in the mirror's SHA256SUMS (${safeSha256SumsUrl}); skipping checksum verification. Set 'requireChecksum' to true to require it.`);
-            return { zipPath, verified: false };
+            return { zipPath, verified: false, signed: false };
         }
         throw error;
     }
@@ -616,7 +634,7 @@ async function downloadZipFromMirror(version: string, mirrorBaseUrl: string): Pr
     // the mismatched (possibly tampered) zip is deleted rather than left on disk.
     await discardArtifactOnFailure(zipPath, () => verifySha256(zipPath, expectedHash), discardLog);
 
-    return { zipPath, verified: true };
+    return { zipPath, verified: true, signed: mirrorGpgVerified };
 }
 
 // --- Helpers ---
@@ -649,13 +667,13 @@ export function getCacheHashSidecarPath(packerPath: string): string {
 
 /**
  * Records the freshly-downloaded-and-verified binary's hash so a future cache hit can
- * cheaply (no network) detect CORRUPTION of the agent's tool cache, or an entry cached
- * under a different verification policy, without a network round-trip (#136).
+ * cheaply (no network) detect CORRUPTION of the agent's tool cache (#136). The hash says
+ * nothing about HOW the binary was verified; recordCacheTrust stores that.
  *
  * Trust-boundary note (#136 reopen, 2026-08-25): the sidecar lives beside the binary
  * it protects, so an attacker who can rewrite the cached binary under the agent
  * account can rewrite the sidecar to match -- this is defense-in-depth against
- * corruption and cross-job verification-policy mixing, NOT a defense against an
+ * corruption, NOT a defense against an
  * attacker who already has write access to the agent's tool cache (who effectively
  * owns the agent). forceOnlineReverification exists for an operator who does not
  * accept that boundary on a given agent. Best-effort: a write failure only
@@ -678,6 +696,88 @@ export function recordCachedBinaryHash(packerPath: string): void {
         fs.renameSync(tempPath, sidecarPath);
     } catch (error) {
         tasks.debug(`Could not record a cache-integrity hash for ${packerPath}: ${error instanceof Error ? error.message : error}`);
+        try { fs.unlinkSync(tempPath); } catch { /* best effort */ }
+    }
+}
+
+export function getCacheTrustSidecarPath(packerPath: string): string {
+    return `${packerPath}.trust.json`;
+}
+
+/**
+ * Identifies the configured source, for comparing checksum-only cache entries. Read from
+ * the raw inputs so that a cache hit still needs no network or DNS; only ever compared
+ * with another value from this function. Stored on disk, so without URL credentials.
+ */
+function getSourceId(downloadSource: string): string {
+    const base = (input: string) => redactUrlUserInfo((tasks.getInput(input, false) || '').trim()).replace(/\/+$/, '');
+    switch (downloadSource) {
+        case "registry": return `registry:${base("registryUrl")}#${(tasks.getInput("registryMirrorName", false) || '').trim()}`;
+        case "mirror": return `mirror:${base("mirrorBaseUrl")}`;
+        default: return 'hashicorp';
+    }
+}
+
+/**
+ * Reads the trust record, or undefined when there is none, it is malformed, or it
+ * describes a different binary than the recorded hash. A separate file from the hash
+ * so that older installer versions sharing the agent can still read theirs.
+ */
+export function readCacheTrust(packerPath: string): CacheTrust | undefined {
+    try {
+        const recordedHash = fs.readFileSync(getCacheHashSidecarPath(packerPath), 'utf8').trim().toLowerCase();
+        if (!SHA256_HEX_PATTERN.test(recordedHash)) return undefined;
+        const trustPath = getCacheTrustSidecarPath(packerPath);
+        if (fs.statSync(trustPath).size > CACHE_TRUST_MAX_BYTES) return undefined;
+        const trust = JSON.parse(fs.readFileSync(trustPath, 'utf8')) as CacheTrust | null;
+        if (trust && trust.sha256 === recordedHash && typeof trust.signed === 'boolean'
+            && Array.isArray(trust.sources) && trust.sources.every(s => typeof s === 'string')) {
+            return trust;
+        }
+    } catch (error) {
+        tasks.debug(`No usable trust record for ${packerPath}: ${error instanceof Error ? error.message : error}`);
+    }
+    return undefined;
+}
+
+/**
+ * Whether the way the cached binary was verified is good enough for this job (#136).
+ *
+ * The cache is keyed by name, version and architecture only, so without this a binary
+ * that one job accepted on a private registry's checksum was handed to a later job that
+ * requires HashiCorp's signature. A signature satisfies every job. A checksum satisfies
+ * only a job that does not require a signature and uses a source it was checked against.
+ * An entry with no trust record is treated as checksum-only from an unknown source.
+ */
+function cacheTrustSatisfiesThisJob(packerPath: string, downloadSource: string): boolean {
+    const trust = readCacheTrust(packerPath);
+    if (trust?.signed) return true;
+    // The registry source has no signature step, so the toggle does not apply to it.
+    if (downloadSource !== 'registry' && getBoolInputDefaultTrue("requireGpgSignature")) return false;
+    return !!trust && trust.sources.includes(getSourceId(downloadSource));
+}
+
+/**
+ * Records how the binary was verified. Written before the hash, atomically, and
+ * best-effort like it. What an earlier record proved about the same bytes is kept, so
+ * jobs that use different sources do not keep re-verifying each other's entry.
+ */
+export function recordCacheTrust(packerPath: string, signed: boolean, sourceId: string): void {
+    const sidecarPath = getCacheTrustSidecarPath(packerPath);
+    const tempPath = `${sidecarPath}.${uuidV4()}.tmp`;
+    try {
+        const sha256 = crypto.createHash('sha256').update(fs.readFileSync(packerPath)).digest('hex');
+        const earlier = readCacheTrust(packerPath);
+        const known = earlier?.sha256 === sha256 ? earlier : undefined;
+        const trust: CacheTrust = {
+            sha256,
+            signed: signed || known?.signed === true,
+            sources: [...new Set([...(known?.sources ?? []), sourceId])],
+        };
+        fs.writeFileSync(tempPath, JSON.stringify(trust), { mode: 0o600 });
+        fs.renameSync(tempPath, sidecarPath);
+    } catch (error) {
+        tasks.debug(`Could not record how ${packerPath} was verified: ${error instanceof Error ? error.message : error}`);
         try { fs.unlinkSync(tempPath); } catch { /* best effort */ }
     }
 }
@@ -743,7 +843,8 @@ export async function verifyCachedBinaryHash(packerPath: string): Promise<boolea
 /**
  * A cache hit with NO usable integrity record means the tool was cached before the
  * record existed, by a job that ran with verification disabled, or with a record that
- * was torn on write. Under requireChecksum (default true) this job demands
+ * was torn on write. A hit whose record is usable but was made under weaker rules than
+ * this job's is handled the same way. Under requireChecksum (default true) this job demands
  * verification, so re-download the release through the exact same source and
  * verification path a fresh install would use and require the cached executable to
  * byte-match the freshly verified one (#136):
@@ -762,8 +863,9 @@ export async function verifyCachedBinaryHash(packerPath: string): Promise<boolea
 async function reverifyUnmarkedCacheEntry(
     toolLabel: string,
     cachedPackerPath: string,
-    downloadVerifiedZip: () => Promise<string>,
-    reason: 'unmarked' | 'forced' = 'unmarked',
+    downloadVerifiedZip: () => Promise<DownloadedZip>,
+    sourceId: string,
+    reason: 'unmarked' | 'forced' | 'weaker-policy',
 ): Promise<void> {
     if (!getBoolInputDefaultTrue("requireChecksum")) {
         tasks.debug(reason === 'forced'
@@ -773,12 +875,15 @@ async function reverifyUnmarkedCacheEntry(
     }
     if (reason === 'forced') {
         console.log(tasks.loc("ForcingOnlineReverification", toolLabel));
+    } else if (reason === 'weaker-policy') {
+        console.log(tasks.loc("ReverifyingWeakerCachedTool", toolLabel));
     } else {
         console.log(tasks.loc("ReverifyingCachedTool", toolLabel));
     }
     let zipPath: string;
+    let signed: boolean;
     try {
-        zipPath = await downloadVerifiedZip();
+        ({ zipPath, signed } = await downloadVerifiedZip());
     } catch (error) {
         if (isVerificationFailure(error)) {
             throw error;
@@ -805,6 +910,7 @@ async function reverifyUnmarkedCacheEntry(
     if (freshHash !== cachedHash) {
         throw new Error(tasks.loc("CachedToolReverificationMismatch", toolLabel, freshHash, cachedHash));
     }
+    recordCacheTrust(cachedPackerPath, signed, sourceId);
     recordCachedBinaryHash(cachedPackerPath);
     console.log(tasks.loc("CachedToolReverified", toolLabel));
 }
@@ -815,14 +921,14 @@ async function reverifyUnmarkedCacheEntry(
  * Used only by the cache-hit re-verification path, which gates on requireChecksum=true
  * -- under which every strategy either verifies or throws.
  */
-async function downloadVerifiedZipForReverify(downloadSource: string, version: string): Promise<string> {
+async function downloadVerifiedZipForReverify(downloadSource: string, version: string): Promise<DownloadedZip> {
     switch (downloadSource) {
         case "registry":
-            return (await downloadZipFromRegistry(version, await getValidatedRegistryUrl(), getValidatedMirrorName())).zipPath;
+            return downloadZipFromRegistry(version, await getValidatedRegistryUrl(), getValidatedMirrorName());
         case "mirror":
-            return (await downloadZipFromMirror(version, assertPlainUrlBase('mirrorBaseUrl', readUrlInput("mirrorBaseUrl", true), 'allow'))).zipPath;
+            return downloadZipFromMirror(version, assertPlainUrlBase('mirrorBaseUrl', readUrlInput("mirrorBaseUrl", true), 'allow'));
         default: // "hashicorp"
-            return (await downloadZipFromHashiCorp(version)).zipPath;
+            return downloadZipFromHashiCorp(version);
     }
 }
 
