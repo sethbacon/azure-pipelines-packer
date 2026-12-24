@@ -1,9 +1,7 @@
 // @shared-module: copied from azure-pipelines-terraform (Tasks/Markdown2Html/Markdown2HtmlV1/src/path-containment.ts)
 // @shared-module-policy: Symlink-aware working-directory containment. Apply containment
 //   fixes to BOTH repositories' copies. Enforced by scripts/check-shared-modules.js.
-// @shared-module-status: DIVERGED — the dangling-symlink fix (#77) lands here first; the
-//   sibling gets the identical body in azure-pipelines-terraform#1359, after which this
-//   returns to IN-SYNC. Previously brought to parity on extraction (#113).
+// @shared-module-status: IN-SYNC — the dangling-symlink fix (#77) is in both copies.
 //   This logic previously lived inline in base-packer-command-handler.ts, where it was a
 //   seventh copy of a module the other two extensions gate as a byte-identical family, and
 //   invisible to every basename-keyed check precisely BECAUSE it was inline. It had missed
