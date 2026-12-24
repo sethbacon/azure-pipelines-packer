@@ -3,6 +3,7 @@ import tmrm = require('azure-pipelines-task-lib/mock-run');
 import path = require('path');
 import fs = require('fs');
 import os = require('os');
+import { packerWrites } from './packer-writes';
 
 // CLASS ROW — #202: the boundary crossing must not be DROPPED by a rejecting
 // exec. A multi-builder template where one builder fails exits non-zero while
@@ -11,7 +12,7 @@ import os = require('os');
 // have to be published first so a cleanup/deregistration step can find the
 // orphans.
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkr-class-buildfail-'));
-fs.writeFileSync(
+packerWrites(
     path.join(workDir, 'manifest.json'),
     JSON.stringify({ builds: [{ name: 'succeeded-builder', artifact_id: 'ami-partial-0001' }] })
 );

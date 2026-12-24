@@ -373,6 +373,32 @@ describe('PackerTask Test Suite', function () {
         }, tr);
     });
 
+    for (const [file, outcome] of [['BuildManifestStaleFailedBuild', 'failed'], ['BuildManifestStaleSuccess', 'succeeded']] as const) {
+        it(`${file} publishes nothing from a manifest this build did not write (#572)`, async () => {
+            const tr: ttm.MockTestRunner = new ttm.MockTestRunner(path.join(__dirname, `${file}.js`));
+            await tr.runAsync();
+            runValidations(() => {
+                assert.ok(tr[outcome], `the task result must still be the build's own: ${outcome}`);
+                assert.ok(!tr.stdout.includes('variable=artifactId'), 'the previous run\'s artifactId must not be published');
+                assert.ok(!tr.stdout.includes('variable=manifestFilePath'), 'manifestFilePath must not point at a stale manifest');
+                assert.ok(
+                    tr.warningIssues.some((w) => w.includes('was not written by this build')),
+                    'should say why nothing was published. warnings: ' + tr.warningIssues
+                );
+            }, tr);
+        });
+    }
+
+    it('BuildManifestSelectsThisRun publishes the entry stamped with the newest run id (#572)', async () => {
+        const tr: ttm.MockTestRunner = new ttm.MockTestRunner(path.join(__dirname, 'BuildManifestSelectsThisRun.js'));
+        await tr.runAsync();
+        runValidations(() => {
+            assert.ok(tr.succeeded, 'the build should succeed');
+            assert.ok(/variable=artifactId[^\n]*\]ami-this-run/.test(tr.stdout), 'artifactId must come from this run');
+            assert.ok(!/variable=artifactId[^\n]*\]ami-previous-good/.test(tr.stdout), 'an earlier run\'s entry must not be chosen');
+        }, tr);
+    });
+
     it('BuildManifestNonStringArtifact', async () => {
         const tp = path.join(__dirname, 'BuildManifestNonStringArtifact.js');
         const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);

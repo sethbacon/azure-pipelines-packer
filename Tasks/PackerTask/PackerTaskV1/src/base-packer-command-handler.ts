@@ -3,7 +3,7 @@ import { ToolRunner, IExecOptions } from 'azure-pipelines-task-lib/toolrunner';
 import { PackerBaseCommandInitializer, PackerAuthorizationCommandInitializer } from './packer-commands';
 import { TempSecretFileManager } from './temp-secret-file-manager';
 import { isWithinWorkingDirectory } from './path-containment';
-import { sanitizeOutputVariableValue, setBuildOutputs } from './output-variables';
+import { sanitizeOutputVariableValue, captureManifestState, setBuildOutputs } from './output-variables';
 import { applyPassthroughEnvironmentVariables } from './environment-variable-policy';
 import { getSecureVarFileArgs } from './secure-file-loader';
 import { EnvironmentVariableHelper, generateIdToken, getBoolInputDefaultTrue, readSecretInput, readUrlInput } from '@4cloudguru/pipeline-task-ado';
@@ -541,8 +541,11 @@ export abstract class BasePackerCommandHandler {
         // reject and setBuildOutputs() would never run, hiding exactly the ids a
         // cleanup/deregistration step needs to remove those orphans. Capture the
         // code, publish the outputs, and only then fail.
+        //
+        // #572: the same file may predate this build, so note what is there first.
+        const manifestBefore = captureManifestState(this.getWorkingDirectory());
         const code = await tool.execAsync(<IExecOptions>{ cwd: command.workingDirectory, ignoreReturnCode: true });
-        setBuildOutputs(this.getWorkingDirectory());
+        setBuildOutputs(this.getWorkingDirectory(), manifestBefore);
         if (code !== 0) {
             throw new Error(`packer build failed with exit code ${code}.`);
         }

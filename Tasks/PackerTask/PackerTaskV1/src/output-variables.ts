@@ -1,4 +1,5 @@
 import tasks = require('azure-pipelines-task-lib/task');
+import crypto = require('crypto');
 import fs = require('fs');
 import path = require('path');
 import { isWithinWorkingDirectory } from './path-containment';
@@ -42,12 +43,65 @@ export function sanitizeOutputVariableValue(value: string): string | null {
     return /^[\x20-\x7E]+$/.test(value) ? value : null;
 }
 
+/** What `manifestFile` looked like before packer ran; see captureManifestState(). */
+export interface ManifestState {
+    /** SHA256 of the file's bytes, or null when there was no readable manifest. */
+    digest: string | null;
+}
+
+/** Resolves `manifestFile`, or returns null when it is unset or outside the working directory. */
+function resolveManifestPath(workingDirectory: string): string | null {
+    const manifestFile = tasks.getInput("manifestFile", false);
+    if (!manifestFile) return null;
+    const resolved = path.resolve(workingDirectory, manifestFile);
+    return isWithinWorkingDirectory(resolved, workingDirectory) ? resolved : null;
+}
+
+/**
+ * Records the manifest that is already on disk BEFORE packer runs, so that
+ * setBuildOutputs() can tell this build's manifest from one left by an earlier
+ * run or committed to the repository (#572). Packer leaves the file untouched
+ * when a build produces no artifact, so without this a failed build publishes
+ * the previous good image's id -- to exactly the cleanup step that would delete
+ * it. Never throws: an unreadable file is reported after the build.
+ */
+export function captureManifestState(workingDirectory: string): ManifestState {
+    const resolved = resolveManifestPath(workingDirectory);
+    if (!resolved) return { digest: null };
+    try {
+        if (fs.statSync(resolved).size > MANIFEST_MAX_BYTES) {
+            // Too large to publish from anyway; setBuildOutputs() warns about the size.
+            return { digest: null };
+        }
+        return { digest: digestOf(fs.readFileSync(resolved)) };
+    } catch {
+        return { digest: null };
+    }
+}
+
+function digestOf(content: Buffer): string {
+    return crypto.createHash('sha256').update(content).digest('hex');
+}
+
+/**
+ * The builds this run recorded. Packer APPENDS to an existing manifest and stamps
+ * each entry with `packer_run_uuid`, naming the newest run in `last_run_uuid`. A
+ * manifest without those fields cannot be narrowed, so all entries are kept.
+ */
+function buildsOfLastRun(manifest: { builds?: unknown; last_run_uuid?: unknown }): Array<{ artifact_id?: unknown }> {
+    if (!Array.isArray(manifest.builds)) return [];
+    const runId = manifest.last_run_uuid;
+    if (typeof runId !== 'string' || !runId) return manifest.builds;
+    return manifest.builds.filter((build) => build?.packer_run_uuid === runId);
+}
+
 /**
  * If a `manifestFile` input is set, reads the Packer `manifest` post-processor
  * output and exposes the last build's artifact id and the manifest path as
- * pipeline output variables. No-op when the manifest is absent or unparseable.
+ * pipeline output variables. No-op when the manifest is absent or unparseable, or
+ * unchanged since `before`, i.e. not written by this build (#572).
  */
-export function setBuildOutputs(workingDirectory: string): void {
+export function setBuildOutputs(workingDirectory: string, before: ManifestState): void {
     const manifestFile = tasks.getInput("manifestFile", false);
     if (!manifestFile) return;
 
@@ -69,7 +123,12 @@ export function setBuildOutputs(workingDirectory: string): void {
             tasks.warning(`Manifest file ${resolved} is ${size} bytes, above the ${MANIFEST_MAX_BYTES}-byte cap; skipping build output variables.`);
             return;
         }
-        const manifest = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+        const content = fs.readFileSync(resolved);
+        if (digestOf(content) === before.digest) {
+            tasks.warning(`Manifest file ${resolved} was not written by this build: it is unchanged since before packer ran, so it describes an earlier run. Skipping build output variables. If the build succeeded, check that the template has a manifest post-processor writing to this path.`);
+            return;
+        }
+        const manifest = JSON.parse(content.toString('utf8'));
         const safeManifestPath = sanitizeOutputVariableValue(resolved);
         if (safeManifestPath) {
             tasks.setVariable('manifestFilePath', safeManifestPath, false, true);
@@ -77,8 +136,8 @@ export function setBuildOutputs(workingDirectory: string): void {
             tasks.warning(`manifestFilePath '${resolved}' failed output-variable validation (length/printable-ASCII); skipping manifestFilePath output variable.`);
         }
 
-        const builds = manifest.builds;
-        if (Array.isArray(builds) && builds.length > 0) {
+        const builds = buildsOfLastRun(manifest);
+        if (builds.length > 0) {
             const last = builds[builds.length - 1];
             const artifactId = last?.artifact_id;
             if (typeof artifactId === 'string' || typeof artifactId === 'number') {

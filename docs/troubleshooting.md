@@ -70,6 +70,8 @@ The ADO OIDC token used for Workload Identity Federation is fetched once at the 
 
 `artifactId` is only set when `manifestFile` points at the output of a [`manifest` post-processor](https://developer.hashicorp.com/packer/docs/post-processors/manifest) in your template. Add the post-processor and set `manifestFile` to its `output` path.
 
+It is also left empty, with a warning, when the manifest was not written by this build: the build failed before producing an artifact, or the file was left by an earlier run or is committed to the repository.
+
 ## `fmt` fails the build
 
 `fmt` defaults to check mode (`-check -diff`). A non-zero exit means files are not canonically formatted — run `packer fmt` locally, or set `fmtWrite: true` to reformat in place (and `fmtCheck: false` if you do not want the check to gate).

@@ -3,13 +3,14 @@ import tmrm = require('azure-pipelines-task-lib/mock-run');
 import path = require('path');
 import fs = require('fs');
 import os = require('os');
+import { packerWrites } from './packer-writes';
 
 // CLASS ROW — #101 (size half): the manifest is template-controlled content, so
 // it must be size-bounded BEFORE being buffered whole and JSON.parse'd. Over the
 // cap the task warns and publishes nothing rather than reading it in.
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkr-class-bigmanifest-'));
 // One byte over BasePackerCommandHandler.MANIFEST_MAX_BYTES (5 MiB).
-fs.writeFileSync(path.join(workDir, 'manifest.json'), Buffer.alloc(5 * 1024 * 1024 + 1, 0x20));
+packerWrites(path.join(workDir, 'manifest.json'), Buffer.alloc(5 * 1024 * 1024 + 1, 0x20));
 
 const tp = path.join(__dirname, 'RunCommand.js');
 const tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);

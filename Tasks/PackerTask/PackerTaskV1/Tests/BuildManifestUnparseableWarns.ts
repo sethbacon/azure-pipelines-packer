@@ -3,11 +3,12 @@ import tmrm = require('azure-pipelines-task-lib/mock-run');
 import path = require('path');
 import fs = require('fs');
 import os = require('os');
+import { packerWrites } from './packer-writes';
 
 // #106: an explicitly-configured manifestFile that fails to parse as JSON must
 // warn (not just debug-log).
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkr-manifest-bad-'));
-fs.writeFileSync(path.join(workDir, 'manifest.json'), 'not valid json{{{');
+packerWrites(path.join(workDir, 'manifest.json'), 'not valid json{{{');
 
 const tp = path.join(__dirname, 'RunCommand.js');
 const tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);

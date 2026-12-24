@@ -3,12 +3,13 @@ import tmrm = require('azure-pipelines-task-lib/mock-run');
 import path = require('path');
 import fs = require('fs');
 import os = require('os');
+import { packerWrites } from './packer-writes';
 
 // #80: type-guard skip branch — when the last build's artifact_id is neither a
 // string nor a number, manifestFilePath is still set but artifactId is skipped
 // (a template must not be able to inject a structured value as an output var).
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pkr-manifest-badtype-'));
-fs.writeFileSync(
+packerWrites(
     path.join(workDir, 'manifest.json'),
     JSON.stringify({ builds: [{ name: 'last', artifact_id: { nested: 'object' } }] })
 );
