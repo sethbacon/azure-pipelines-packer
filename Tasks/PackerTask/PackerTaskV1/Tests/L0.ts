@@ -6,6 +6,7 @@ import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
 import './ProxyParityL0';
 import './PassthroughEnvClassificationL0';
 import './RoleSessionNameManifestL0';
+import './DocsTaskNamesL0';
 import './SecureFileLoaderL0';
 import './PreMaskingClassL0';
 import './CredentialFailClosedMatrixL0';

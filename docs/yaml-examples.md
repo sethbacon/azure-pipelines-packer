@@ -87,7 +87,7 @@ After this task, `$(packerLocation)` holds the binary path and `$(packerDownload
     # githubToken: $(GITHUB_TOKEN)   # alternative; use a secret variable, never a literal
 ```
 
-Plugin verification and source selection are performed by Packer. Keep plugin versions and sources pinned in the template's `required_plugins` block, review the recorded checksums, and use `upgradePlugins` only when updating those dependencies intentionally. The task does not add a separate plugin allowlist or checksum policy.
+Plugin verification and source selection are performed by Packer, which checks each plugin against the checksum file in the same release but verifies no signature. Pin exact plugin versions and sources in the template's `required_plugins` block (it records versions, not hashes), and use `upgradePlugins` only when updating those dependencies intentionally. The task does not add a separate plugin allowlist or checksum policy; see [SECURITY.md](../SECURITY.md).
 
 ### validate
 
@@ -332,13 +332,23 @@ variable "vsphere_password" {
   sensitive = true
 }
 
+variable "vsphere_insecure_connection" {
+  type    = bool
+  default = false
+}
+
 source "vsphere-iso" "ubuntu" {
   vcenter_server = var.vsphere_server
   username       = var.vsphere_user
   password       = var.vsphere_password
+
+  # Required for the vsphereInsecureConnection input to have any effect.
+  insecure_connection = var.vsphere_insecure_connection
   # ...
 }
 ```
+
+`vsphereInsecureConnection` only sets `PKR_VAR_vsphere_insecure_connection`. If the template does not declare that variable and wire it to `insecure_connection`, Packer ignores it silently and the build still fails on the self-signed certificate. Keep the `false` default so that certificates are verified whenever the input is off.
 
 ### build — local / hypervisor builders (Docker, QEMU, etc.)
 
@@ -447,7 +457,7 @@ steps:
 
 ## Chaining a built image into Terraform
 
-When the `build` step has a `manifestFile`, the last build's artifact id is published as `$(artifactId)`. Pass it to a downstream Terraform task (e.g. the sibling [Pipeline Tasks for Terraform](https://github.com/sethbacon/azure-pipelines-terraform) extension):
+When the `build` step has a `manifestFile`, the last build's artifact id is published as the output variable `artifactId`. An output variable is read through the **name of the step** that set it, so give the build step a `name:` and use `$(<step name>.artifactId)`. Pass it to a downstream Terraform task (e.g. the sibling [Pipeline Tasks for Terraform](https://github.com/sethbacon/azure-pipelines-terraform) extension):
 
 ```yaml
   - task: PipelinePacker@1
@@ -464,5 +474,31 @@ When the `build` step has a `manifestFile`, the last build's artifact id is publ
       command: 'apply'
       provider: 'azurerm'
       environmentServiceNameAzureRM: 'my-azure-connection'
-      commandOptions: '-var image_id=$(artifactId)'
+      commandOptions: '-var "image_id=$(imageBuild.artifactId)"'
 ```
+
+`manifestFilePath` (from `build`) and `fixFilePath` (from `fix`) are output variables too and are read the same way, for example `$(imageBuild.manifestFilePath)`.
+
+To use the value in **another job**, map it into a variable there. The producing job needs an id (`buildImage` here) and the consuming job must depend on it:
+
+```yaml
+jobs:
+  - job: deploy
+    dependsOn: buildImage
+    variables:
+      imageId: $[ dependencies.buildImage.outputs['imageBuild.artifactId'] ]
+```
+
+In **another stage**, use `stageDependencies` and name the stage as well:
+
+```yaml
+stages:
+  - stage: Deploy
+    dependsOn: Build
+    jobs:
+      - job: deploy
+        variables:
+          imageId: $[ stageDependencies.Build.buildImage.outputs['imageBuild.artifactId'] ]
+```
+
+Then pass `$(imageId)` to the task. These forms are for ordinary jobs; [deployment jobs](https://learn.microsoft.com/azure/devops/pipelines/process/deployment-jobs#support-for-output-variables) add the lifecycle hook or job name to the output name.
