@@ -30,6 +30,7 @@ import './PrototypeSafeLookupClassL0';
 // CONNECT proxy: every mock-runner scenario stubs undici, so this is the only row
 // that would notice a dispatcher Node's fetch cannot use (undici 8 under Node 24).
 import './ProxyDispatcherL0';
+import './ProviderServiceInputL0';
 import './SecureVarFileGrammarL0';
 import './CommandInputsL0';
 

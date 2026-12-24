@@ -21,6 +21,7 @@ import { PackerAuthorizationCommandInitializer } from '../src/packer-commands';
  */
 
 class ProbeHandler extends BasePackerCommandHandler {
+    protected readonly serviceInputName = undefined;
     async handleProvider(_command: PackerAuthorizationCommandInitializer): Promise<void> { /* unreachable in these rows */ }
     protected applyEnvironmentVariables(): void { /* unreachable in these rows */ }
 }

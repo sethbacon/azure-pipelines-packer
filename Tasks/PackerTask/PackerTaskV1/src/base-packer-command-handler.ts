@@ -15,7 +15,6 @@ import path = require('path');
 import fs = require('fs');
 
 export abstract class BasePackerCommandHandler {
-    providerName: string;
     packerToolHandler: IPackerToolHandler;
     protected readonly tempSecretFiles = new TempSecretFileManager();
 
@@ -28,11 +27,16 @@ export abstract class BasePackerCommandHandler {
         return this.tempSecretFiles.trackedFiles;
     }
 
+    /**
+     * The input that names this provider's service connection, or undefined when it has none.
+     * Abstract, so a new provider cannot compile without stating it (#584).
+     */
+    protected abstract readonly serviceInputName: string | undefined;
+
     /** Injects provider credentials as environment variables for commands that build/evaluate. */
     abstract handleProvider(command: PackerAuthorizationCommandInitializer): Promise<void>;
 
     constructor() {
-        this.providerName = "";
         this.packerToolHandler = new PackerToolHandler(tasks);
     }
 
@@ -96,31 +100,8 @@ export abstract class BasePackerCommandHandler {
         }
     }
 
-    /** Maps a provider id (this.providerName) to its input-name suffix (environmentServiceName<Suffix>). */
-    private static readonly PROVIDER_SUFFIX: Record<string, string> = {
-        azurerm: "AzureRM",
-        aws: "AWS",
-        gcp: "GCP",
-        oci: "OCI",
-        vsphere: "VSphere",
-    };
-
-    protected getProviderSuffix(): string {
-        // Derive from the instance's own providerName (set in each subclass
-        // constructor) rather than re-reading the global 'provider' input — the
-        // handler already knows which provider it is, and this keeps a single
-        // provider→class mapping in parent-handler.ts.
-        return BasePackerCommandHandler.PROVIDER_SUFFIX[this.providerName] ?? ""; // none
-    }
-
-    protected getServiceName(): string {
-        const suffix = this.getProviderSuffix();
-        return suffix ? `environmentServiceName${suffix}` : '';
-    }
-
     protected createAuthCommand(commandName: string): PackerAuthorizationCommandInitializer {
-        const serviceName = this.getServiceName();
-        const serviceConnection = serviceName ? (tasks.getInput(serviceName, false) || '') : '';
+        const serviceConnection = this.serviceInputName ? (tasks.getInput(this.serviceInputName, false) || '') : '';
         return new PackerAuthorizationCommandInitializer(
             commandName,
             this.getWorkingDirectory(),

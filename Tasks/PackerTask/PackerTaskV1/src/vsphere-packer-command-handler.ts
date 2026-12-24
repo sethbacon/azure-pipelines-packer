@@ -20,10 +20,7 @@ const VSPHERE_COMPETING_CREDENTIAL_ENV = ['PKR_VAR_vsphere_insecure_connection']
  * wire them to the builder's vcenter_server / username / password fields.
  */
 export class PackerCommandHandlerVSphere extends BasePackerCommandHandler {
-    constructor() {
-        super();
-        this.providerName = "vsphere";
-    }
+    protected readonly serviceInputName = 'environmentServiceNameVSphere';
 
     private static readonly HOST_PATTERN = /^[A-Za-z0-9.-]+(:[0-9]+)?$/;
 

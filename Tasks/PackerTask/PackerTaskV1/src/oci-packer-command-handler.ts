@@ -134,10 +134,7 @@ const OCI_PASS_PHRASE_ENV = 'PKR_VAR_oci_pass_phrase';
  * matching `variable "oci_*"` blocks and wire them to the builder source.
  */
 export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
-    constructor() {
-        super();
-        this.providerName = "oci";
-    }
+    protected readonly serviceInputName = 'environmentServiceNameOCI';
 
     private writeKeyFile(privateKey: string): string {
         // Mask the raw value LINE-WISE first. setSecret rejects multi-line input

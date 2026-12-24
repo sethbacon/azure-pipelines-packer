@@ -89,10 +89,7 @@ const CLOUD_ENVIRONMENT_NAMES: ReadonlyMap<string, string> = new Map([
  * HCL -- it selects the cloud endpoint, not a credential.
  */
 export class PackerCommandHandlerAzureRM extends BasePackerCommandHandler {
-    constructor() {
-        super();
-        this.providerName = "azurerm";
-    }
+    protected readonly serviceInputName = 'environmentServiceNameAzureRM';
 
     public async handleProvider(command: PackerAuthorizationCommandInitializer): Promise<void> {
         const serviceConnectionID = requireServiceConnection(command.serviceProviderName, 'Azure', 'environmentServiceNameAzureRM');
