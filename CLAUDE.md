@@ -240,7 +240,7 @@ message text. Dropping the `fetchOptions` injection fails two L0 tests, so that 
 enforced rather than assumed.
 
 - Downloads `packer_{version}_{os}_{arch}.zip`. `latest` resolves via the HashiCorp checkpoint API (`v1/check/packer`) and **fails closed** if that lookup fails — it never silently installs a pinned stale version (#78); registry source resolves via `/terraform/binaries/{name}/versions/latest`.
-- A cache hit is re-verified: offline against the `<binary>.sha256` integrity record written after a verified download, and — when no usable record exists — by re-downloading the release through the same source and requiring a byte match (`requireOnlineReverification` turns the "source unreachable" degradation into a hard failure). A malformed/truncated record counts as *unverifiable*, not tampering.
+- A cache hit is re-verified: offline against the `<binary>.sha256` integrity record written after a verified download, and — when no usable record exists, or `<binary>.trust.json` shows it was verified under weaker rules than this job requires — by re-downloading the release through the same source and requiring a byte match (`requireOnlineReverification` turns the "source unreachable" degradation into a hard failure). A malformed/truncated record counts as *unverifiable*, not tampering.
 - The private registry path needs no backend changes — `terraform-registry-backend` already supports a `packer` binary-mirror tool type.
 - Output variables: `packerLocation`, `packerDownloadedFrom`.
 

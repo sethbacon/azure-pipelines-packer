@@ -59,28 +59,37 @@ The tool cache persists across jobs on self-hosted agents, so a Packer binary ca
 is served to every later job that requests the same version. The installer closes this cross-job
 trust gap in two layers:
 
-1. **Local integrity hash.** After a checksum-verified download, the installer records the
-   downloaded binary's SHA256 in a sidecar file (`<binary>.sha256`) beside it in the cached tool
-   directory. Every later cache hit re-hashes the binary against the sidecar — a purely local,
+1. **Local integrity hash and trust record.** After a checksum-verified download, the installer
+   records the downloaded binary's SHA256 in a sidecar file (`<binary>.sha256`) beside it in the
+   cached tool directory, and how it was verified in `<binary>.trust.json`: whether a HashiCorp GPG
+   signature covered it, and which sources' checksums it matched. Every later cache hit re-hashes the binary against the sidecar — a purely local,
    offline check — and **fails closed** on a mismatch (tampering or corruption since verification).
    A malformed record (empty, truncated, not 64 hex characters — e.g. an interrupted write) is
    treated as unverifiable, not as tampering, and escalates to layer 2 rather than bricking the
    cached version.
-2. **Remote re-verification for an unmarked entry.** A cache hit with **no** usable sidecar (cached
-   by an older installer version, or by a job that ran with verification disabled) is re-downloaded
+2. **Remote re-verification for an unmarked or less-trusted entry.** A cache hit with **no** usable
+   sidecar (cached by an older installer version, or by a job that ran with verification disabled),
+   or one that was verified under weaker rules than the current job's, is re-downloaded
    through the same source/verification path a fresh install would use, and the cached binary must
    byte-match the freshly verified release. A mismatch or a signature/checksum verification failure
    **fails closed**; if the source is merely unreachable (offline/air-gapped agents), the install
    degrades to the cached binary with a warning so air-gapped cache reuse keeps working —
    `requireOnlineReverification: true` overrides that degrade and fails closed instead, for shared
    persistent agents where you prefer an availability loss over trusting an entry an earlier job may
-   have populated without verification. `requireChecksum: false` skips this re-verification entirely.
+   have populated without verification. `requireChecksum: false` skips this re-verification entirely,
+   even when `requireGpgSignature` is on.
+
+A signature-verified entry satisfies every job. An entry verified by checksum alone (the `registry`
+source, or `requireGpgSignature: false` where no `.sig` was published) satisfies only a job that does
+not require a signature **and** uses a source the binary was already checked against. An entry cached
+before trust records existed counts as checksum-only from an unknown source, so its next use
+re-downloads and verifies it once.
 
 **Residual, and the control that addresses it.** The sidecar lives beside the binary it protects, so
 an attacker with write access to the agent's tool cache can rewrite both the binary and the sidecar
 consistently (and such an attacker can equally tamper with the agent itself). Layer 1 is
-defense-in-depth against corruption and verification-policy mixing across jobs, not a defense
-against a compromised agent account by default.
+defense-in-depth against corruption and against jobs with different verification settings sharing an
+entry, not a defense against a compromised agent account by default.
 
 An operator who does not accept that co-located trust boundary on a given agent can set
 `forceOnlineReverification: true`, which escalates **every** cache hit to layer 2's online

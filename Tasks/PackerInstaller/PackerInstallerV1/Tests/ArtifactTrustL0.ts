@@ -8,7 +8,10 @@ import * as ttm from 'azure-pipelines-task-lib/mock-test';
 import {
 
     getCacheHashSidecarPath,
+    getCacheTrustSidecarPath,
+    readCacheTrust,
     recordCachedBinaryHash,
+    recordCacheTrust,
     verifyCachedBinaryHash,
     verifySha256,
 } from '../src/packer-installer';
@@ -105,6 +108,11 @@ const SITE_ROWS: SiteRow[] = [
     {
         file: INSTALLER, fn: 'recordCachedBinaryHash', kind: 'RECORD-WRITE', verdict: 'ATOMIC-WRITE',
         why: 'temp file + rename, so an interrupted write can never leave the truncated record that #198 is about',
+    },
+
+    {
+        file: INSTALLER, fn: 'readCacheTrust', kind: 'RECORD-READ', verdict: 'VALIDATES-RECORD',
+        why: 'the trust record counts only when it names the same well-formed hash as the integrity record; anything else reads as "verification unknown" (#136)',
     },
 
     // --- #78: 'latest' must not silently become a pinned stale version ---
@@ -208,8 +216,45 @@ const FLOW_ROWS: FlowRow[] = [
     },
     {
         fixture: 'CacheHitHashMatchSuccess',
-        what: 'a cache hit whose record matches installs offline, with no network call (#136 must not over-block)',
+        what: 'a cache hit whose record matches and is signed installs offline, with no network call (#136 must not over-block)',
         outcome: 'success',
+        forbidText: 'ReverifyingWeakerCachedTool',
+    },
+    {
+        fixture: 'CacheHitChecksumOnlyGpgRequired',
+        what: 'a registry (checksum-only) entry is hit by a job that requires a signature — verified again, and then recorded as signed (#136)',
+        outcome: 'success',
+        expectText: `GPG_CHECKED`,
+    },
+    {
+        fixture: 'CacheHitChecksumOnlyGpgRequiredMismatchFail',
+        what: 'the same hit, when the cached binary is not the signed release — the attack #136 describes',
+        outcome: 'failure',
+        expectText: 'CachedToolReverificationMismatch',
+    },
+    {
+        fixture: 'CacheHitNoTrustRecordGpgRequired',
+        what: 'an entry without a trust record is hit by a job that requires a signature — treated as checksum-only (#136)',
+        outcome: 'success',
+        expectText: 'GPG_CHECKED',
+    },
+    {
+        fixture: 'CacheHitOtherSourceReverified',
+        what: 'a checksum-only entry from another source is hit — that source\'s word does not count for this one (#136)',
+        outcome: 'success',
+        expectText: 'DOWNLOADED:https://mirror.example.com/packer/1.12.0/',
+    },
+    {
+        fixture: 'CacheHitSameSourceOffline',
+        what: 'a checksum-only entry from this same source is hit and no signature is required — stays offline',
+        outcome: 'success',
+        forbidText: 'DOWNLOADED:',
+    },
+    {
+        fixture: 'CacheHitSignedOffline',
+        what: 'a signed entry is hit by a job using another source — stays offline',
+        outcome: 'success',
+        forbidText: 'DOWNLOADED:',
     },
     {
         fixture: 'CacheHitMarkedForceReverifyPass',
@@ -371,6 +416,34 @@ describe('artifact trust (class test #65/#78/#136/#198/#204)', function () {
             const strays = fs.readdirSync(dir).filter(f => f.endsWith('.tmp'));
             assert.deepStrictEqual(strays, [], 'an atomic write must not leave a temp file behind');
         });
+
+        it('records how the binary was verified, and keeps what earlier jobs proved about the same bytes', () => {
+            recordCacheTrust(binary, false, 'registry:a');
+            recordCachedBinaryHash(binary);
+            assert.deepStrictEqual(readCacheTrust(binary), { sha256: actualDigest(), signed: false, sources: ['registry:a'] });
+            recordCacheTrust(binary, true, 'hashicorp');
+            recordCacheTrust(binary, false, 'registry:a');
+            assert.deepStrictEqual(readCacheTrust(binary), { sha256: actualDigest(), signed: true, sources: ['registry:a', 'hashicorp'] });
+            assert.deepStrictEqual(fs.readdirSync(dir).filter(f => f.endsWith('.tmp')), []);
+        });
+
+        it('does not carry a signed record over to a different binary', () => {
+            recordCacheTrust(binary, true, 'hashicorp');
+            recordCachedBinaryHash(binary);
+            fs.writeFileSync(binary, 'another-binary');
+            recordCachedBinaryHash(binary); // e.g. by an older installer that knows only the hash
+            assert.strictEqual(readCacheTrust(binary), undefined);
+            recordCacheTrust(binary, false, 'registry:a');
+            assert.strictEqual(readCacheTrust(binary)?.signed, false);
+        });
+
+        for (const bad of ['', 'null', '{', '[]', '{"signed":true}', '{"sha256":"HASH","signed":"yes","sources":[]}', '{"sha256":"HASH","signed":true,"sources":[1]}']) {
+            it(`ignores a malformed trust record: ${JSON.stringify(bad)}`, () => {
+                recordCachedBinaryHash(binary);
+                fs.writeFileSync(getCacheTrustSidecarPath(binary), bad.replace('HASH', actualDigest()));
+                assert.strictEqual(readCacheTrust(binary), undefined);
+            });
+        }
 
         it('heals a torn record: re-recording restores a verifiable entry', async () => {
             const sidecar = getCacheHashSidecarPath(binary);

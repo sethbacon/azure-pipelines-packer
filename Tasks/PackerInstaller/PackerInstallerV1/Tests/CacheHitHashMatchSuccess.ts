@@ -37,6 +37,9 @@ tr.registerMock('fs', {
     if (filePath === '/tmp/packer-cached/packer.sha256') {
       return MATCHING_HASH;
     }
+    if (filePath === '/tmp/packer-cached/packer.trust.json') {
+      return JSON.stringify({ sha256: MATCHING_HASH, signed: true, sources: ['hashicorp'] });
+    }
     return Buffer.from('current-binary-content');
   },
   writeFileSync: (_path: string, _data: string) => { throw new Error('Should not write a new hash when one already matches'); }
