@@ -84,11 +84,11 @@ It is empty, with a warning, when the id contains anything other than letters, d
 
 ## `fmt` fails the build
 
-`fmt` defaults to check mode (`-check -diff`). A non-zero exit means files are not canonically formatted — run `packer fmt` locally, or set `fmtWrite: true` to reformat in place (and `fmtCheck: false` if you do not want the check to gate).
+`fmt` defaults to check mode (`-check -diff`). A non-zero exit means files are not canonically formatted — run `packer fmt` locally, or set `fmtWrite: true` to reformat in place. With `fmtWrite: true` the task shows the differences and writes them, and does not fail because of them, whatever `fmtCheck` says.
 
 ## Plugin download is rate-limited
 
-`packer init` downloads plugins from GitHub, which is rate-limited for anonymous requests. Either input on the `init` command supplies a token, passed as `PACKER_GITHUB_API_TOKEN`:
+`packer init` and `packer plugins install` download plugins from GitHub, which is rate-limited for anonymous requests. Either input on those commands supplies a token, passed as `PACKER_GITHUB_API_TOKEN`:
 
 - **`githubServiceConnection`** — a GitHub service connection. Preferred: the credential lives in the organization's service-connection store and is rotated there, never appearing in the pipeline definition. Takes precedence when both are set. If the connection is named but supplies no token the task fails rather than falling back, so a misconfigured connection is not mistaken for an unauthenticated download.
 - **`githubToken`** — a password-typed field. Reference a pipeline secret variable (`$(GITHUB_TOKEN)`) rather than pasting a literal: a literal is stored in the pipeline definition.

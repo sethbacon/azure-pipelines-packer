@@ -271,6 +271,8 @@ Source: `Tasks/PackerTask/PackerTaskV1/src/`. Same dispatch architecture as Terr
 | `template-references.ts` | Text scan for `var.<name>` in the template, used to warn when an injected credential variable is declared but never used (#332) |
 | `temp-secret-file-manager.ts`       | Owns the credential temp-file lifecycle — 0600 writes, tracking, scrub-then-unlink, and the secure var file — extracted from the base handler (#113). The handler composes it and keeps `cleanupTempFiles()`/`writeTrackedSecretFile()` as delegates, because those are the names ParentCommandHandler and six provider handlers already call |
 | `output-variables.ts`               | The output-variable boundary — length/printable-ASCII sanitization and the Packer manifest read that sets `artifactId`/`manifestFilePath` — extracted from the base handler (#113). `OutputBoundaryClassL0` scans this file structurally on Windows, where the behavioural test cannot run |
+| `positional-arguments.ts`           | Grammar checks for inputs Packer receives as positional arguments, so none can become an option (#580) |
+| `fix-output.ts`                     | Decides whether `packer fix` printed a template, and replaces `fixOutputFile` in one step (#580) |
 | `environment-variable-policy.ts`    | The `environmentVariables` passthrough policy — rejects names that SELECT a cloud identity, warns on names this task manages, masks secret-shaped values — extracted from the base handler (#113). Runs before `handleProvider()`, which is why a name that selects an identity fails the task rather than being warned about |
 
 **Six modules no longer live in this repo** (#46, #380, #337). Four moved to `@4cloudguru/pipeline-task-ado`,
