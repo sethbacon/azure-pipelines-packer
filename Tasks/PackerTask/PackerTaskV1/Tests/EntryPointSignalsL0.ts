@@ -65,6 +65,7 @@ describe('index.ts abnormal-termination listeners — emergency cleanup then ter
 
     /** Concrete handler exposing the protected temp-file array. */
     class HangingTestHandler extends BasePackerCommandHandler {
+            protected readonly serviceInputName = undefined;
         public async handleProvider(_command: PackerAuthorizationCommandInitializer): Promise<void> { /* not exercised */ }
         public trackTemp(target: string): void { this.tempFiles.push(target); }
     }

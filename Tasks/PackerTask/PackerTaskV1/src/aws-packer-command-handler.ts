@@ -58,10 +58,7 @@ const AWS_ENDPOINT_ENV = 'AWS_ENDPOINT_URL';
  * Federation writes an OIDC token file and sets the AWS SDK web-identity vars.
  */
 export class PackerCommandHandlerAWS extends BasePackerCommandHandler {
-    constructor() {
-        super();
-        this.providerName = "aws";
-    }
+    protected readonly serviceInputName = 'environmentServiceNameAWS';
 
     public async handleProvider(command: PackerAuthorizationCommandInitializer): Promise<void> {
         const authScheme = tasks.getInput("environmentAuthSchemeAWS", false) || "ServiceConnection";

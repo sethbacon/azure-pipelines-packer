@@ -8,10 +8,7 @@ import { BasePackerCommandHandler } from './base-packer-command-handler';
  * input, which the base handler applies before dispatch.
  */
 export class PackerCommandHandlerNone extends BasePackerCommandHandler {
-    constructor() {
-        super();
-        this.providerName = "none";
-    }
+    protected readonly serviceInputName = undefined;
 
     public async handleProvider(_command: PackerAuthorizationCommandInitializer): Promise<void> {
         // @credential-exempt: local/hypervisor builders (Docker, QEMU, VirtualBox,

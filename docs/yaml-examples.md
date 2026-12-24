@@ -371,6 +371,25 @@ Use `provider: 'none'` for builders that need no cloud credentials. Pass any bui
       DOCKER_BUILDKIT=1
 ```
 
+### build with HCP Packer
+
+The task has no HCP Packer inputs yet. Packer reads the credentials of an HCP service principal from the environment, so map them on the step, with the secret in a secret variable. This works with any `provider`.
+
+```yaml
+- task: PipelinePacker@1
+  inputs:
+    command: 'build'
+    provider: 'aws'
+    environmentServiceNameAWS: 'my-aws-service-connection'
+    templatePath: './images/ubuntu'
+  env:
+    HCP_CLIENT_ID: $(hcpClientId)
+    HCP_CLIENT_SECRET: $(hcpClientSecret)
+    HCP_PROJECT_ID: $(hcpProjectId)
+```
+
+The bucket and its labels go in the template's [`hcp_packer_registry`](https://developer.hashicorp.com/packer/docs/templates/hcl_templates/blocks/build/hcp_packer_registry) block. Set `HCP_PROJECT_ID` even if the service principal can see only one project, so that a wider role later does not change where the metadata goes. Use `env`, not the `environmentVariables` input, which is not meant for secrets.
+
 ### plugins
 
 ```yaml

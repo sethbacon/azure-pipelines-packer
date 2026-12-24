@@ -58,10 +58,7 @@ function assertGoogleTokenUri(tokenUri: string): string {
  * JSON file and point GOOGLE_APPLICATION_CREDENTIALS at it.
  */
 export class PackerCommandHandlerGCP extends BasePackerCommandHandler {
-    constructor() {
-        super();
-        this.providerName = "gcp";
-    }
+    protected readonly serviceInputName = 'environmentServiceNameGCP';
 
     private writeServiceAccountKey(serviceName: string): string {
         const clientEmail = requireIdentityField(serviceName, "Issuer");
