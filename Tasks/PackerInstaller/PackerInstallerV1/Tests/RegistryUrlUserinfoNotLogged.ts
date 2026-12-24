@@ -7,12 +7,11 @@ const tr: tmrm.TaskMockRunner = new tmrm.TaskMockRunner(tp);
 
 tr.setInput('packerVersion', '1.12.0');
 tr.setInput('downloadSource', 'registry');
-// azure-pipelines-terraform#1105 finding 1 (class): registryUrl may carry
-// basic-auth userinfo here (a supported pattern), and task-lib's getInput()
+// azure-pipelines-terraform#1105 finding 1 (class): a credential may be
+// put in registryUrl by mistake, and task-lib's getInput()
 // debug-logs every input raw at READ time -- before anything can mask it. The
-// read goes through the package's silent reader; the run fails later (throwing
-// client mock / unresolvable host) and the assertion is only that the credential
-// never reaches a log-visible line.
+// read goes through the package's silent reader; the run is then
+// refused, and the credential must never reach a log-visible line.
 tr.setInput('registryUrl', 'https://svc:PAT-s3cr3t-value@registry.example.com');
 tr.setInput('registryMirrorName', 'packer');
 tr.setInput('registryAllowedHosts', 'registry.example.com');

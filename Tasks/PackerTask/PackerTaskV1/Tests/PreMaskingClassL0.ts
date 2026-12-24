@@ -94,7 +94,7 @@ const SOURCE_SITES: SourceSite[] = [
         // class fix), whose message shows only the parsed origin and path -- it cannot echo
         // userinfo by construction -- so the guard is: mask first, then that call. The defect
         // shape (a raw registryUrl in a loc'd message) is unchanged.
-        guard: /function getValidatedRegistryUrl\(\): Promise<string> \{[\s\S]{0,900}?maskOperatorUrlCredentials\(registryUrl\);[\s\S]{0,1200}?assertPlainUrlBase\('registryUrl', registryUrl, 'allow'\);/,
+        guard: /function getValidatedRegistryUrl\(\): Promise<string> \{[\s\S]{0,900}?maskOperatorUrlCredentials\(registryUrl\);[\s\S]{0,1200}?assertPlainUrlBase\('registryUrl', registryUrl, 'reject'\);/,
         defect: /tasks\.loc\("InsecureUrlRejected", registryUrl\)/,
     },
     {
@@ -115,11 +115,11 @@ const SOURCE_SITES: SourceSite[] = [
         mechanism: 'M5',
         site: 'PackerInstallerV1/src/packer-installer.ts:downloadZipFromMirror (download failure message)',
         file: path.join(INSTALLER_SRC, 'packer-installer.ts'),
-        guard: /tasks\.loc\("PackerDownloadFailed", redactUrlUserInfo\(downloadUrl\), exception\)/,
+        guard: /tasks\.loc\("PackerDownloadFailed", redactUrlUserInfo\(downloadUrl\), describeError\(exception\)\)/,
         // The ONE remaining raw `downloadUrl` failure message is the recorded
         // exemption below (downloadZipFromHashiCorp); a second one would mean a
         // credential-bearing URL regained a raw emission path.
-        defect: /(tasks\.loc\("PackerDownloadFailed", downloadUrl, exception\)[\s\S]*){2,}/,
+        defect: /(tasks\.loc\("PackerDownloadFailed", downloadUrl, [\s\S]*){2,}/,
     },
     {
         mechanism: 'M5',

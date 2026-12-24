@@ -26,7 +26,8 @@ tr.registerMock('dns', {
 
 tr.registerMock('./http-client', {
     fetchJson: async (url: string) => { throw new Error('Unexpected fetchJson: ' + url); },
-    fetchText: async (_url: string) => `${MATCHING_HASH}  packer_1.12.0_linux_amd64.zip\n`
+    fetchText: async (_url: string) => `${MATCHING_HASH}  packer_1.12.0_linux_amd64.zip\n`,
+    downloadToFile: async (url: string) => { console.log('REVERIFY_DOWNLOAD_CALLED:' + url); }
 });
 
 tr.registerMock('undici', { ProxyAgent: class { } });
@@ -64,10 +65,6 @@ tr.registerMock('crypto', {
 
 tr.registerMock('azure-pipelines-tool-lib/tool', {
     findLocalTool: (_t: string, _v: string) => '/tmp/packer-cached',
-    downloadTool: async (url: string, _fileName: string) => {
-        console.log('REVERIFY_DOWNLOAD_CALLED:' + url);
-        return '/tmp/packer.zip';
-    },
     extractZip: async (_z: string) => '/tmp/packer-fresh',
     cacheDir: async () => { throw new Error('must not re-cache on a cache hit'); },
     cleanVersion: (v: string) => v,

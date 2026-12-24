@@ -33,6 +33,7 @@ import './SignalHandlerL0';
 // CONNECT proxy: every mock-runner scenario stubs undici, so this is the only row
 // that would notice a dispatcher Node's fetch cannot use (undici 8 under Node 24).
 import './ProxyDispatcherL0';
+import './InstallScenarioL0';
 
 describe('PackerInstaller Test Suite', function () {
 
@@ -187,6 +188,7 @@ describe('PackerInstaller Test Suite', function () {
         await tr.runAsync();
         runValidations(() => {
             const visible = (tr.stdout + '\n' + tr.stderr + '\n' + tr.errorIssues.join('\n')).split('\n').filter((l) => !l.includes('task.setsecret'));
+            assert.ok(tr.errorIssues.join().includes('registryUrl must not carry user:password@'), 'credentials in the URL never worked and must be refused (#579). errors: ' + tr.errorIssues);
             assert.ok(!visible.some((l) => l.includes('PAT-s3cr3t-value')), 'the credential must not appear in any log-visible line. output: ' + visible.join('\n'));
             const debugLine = visible.find((l) => l.includes('registryUrl='));
             assert.ok(debugLine && !debugLine.includes('svc:'), 'the registryUrl= debug line must be written in redacted form. line: ' + debugLine);
@@ -290,22 +292,6 @@ describe('PackerInstaller Test Suite', function () {
             assert.ok(
                 issues.includes('loc_mock_RegistryDownloadHostIsPrivate 127.0.0.1'),
                 'the refusal must use RegistryDownloadHostIsPrivate and name the host. errors: ' + issues
-            );
-        }, tr);
-    });
-
-    // #334: releases.hashicorp.com is a compile-time constant, so (unlike mirror/
-    // registry) the only way to exercise its isPrivate refusal is a DNS answer
-    // landing on a private address rather than a literal IP in operator input.
-    it('HashiCorpPrivateHostRejected', async () => {
-        const tr = new ttm.MockTestRunner(path.join(__dirname, 'HashiCorpPrivateHostRejected.js'));
-        await tr.runAsync();
-        runValidations(() => {
-            assert.ok(tr.failed, 'a hashicorp download resolving to a private address must be refused');
-            const issues = tr.errorIssues.join('\n');
-            assert.ok(
-                issues.includes('loc_mock_HashiCorpDownloadHostIsPrivate releases.hashicorp.com'),
-                'the refusal must use HashiCorpDownloadHostIsPrivate and name the host. errors: ' + issues
             );
         }, tr);
     });

@@ -98,3 +98,5 @@ During `init` and the `plugins` commands Packer checks each plugin against the `
 ## Behind a proxy
 
 The installer honours the agent's proxy configuration (`tasks.getHttpProxyConfiguration()`). Ensure the agent's proxy is configured so it can reach `releases.hashicorp.com`, `checkpoint-api.hashicorp.com`, and your registry/mirror.
+
+The default `hashicorp` source does not need the agent to resolve public names itself. The `registry` and `mirror` sources do, because the installer refuses a host that resolves to a private address. If the agent cannot resolve the host ("getaddrinfo ENOTFOUND"), name it in `registryAllowedHosts` or `mirrorAllowedHosts`; a named host is not looked up.

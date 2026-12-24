@@ -36,7 +36,7 @@ const FAMILIES = [
 // The registry of modules copied from azure-pipelines-terraform. Adding a new
 // copy means adding it here AND giving it the provenance header.
 //
-// A cross-repo byte diff is neither available in CI nor meaningful any more. The
+// A cross-repo byte diff is not available to this script, which sees one checkout. The
 // transport these modules used to duplicate now lives in
 // @4cloudguru/pipeline-task-core, with the Azure DevOps wiring around it in
 // @4cloudguru/pipeline-task-ado, and both extensions delegate to them. What is
@@ -46,6 +46,11 @@ const FAMILIES = [
 // exception this extension has no reason to widen to. So the invariant enforced
 // is provenance, not identity: every copy declares its upstream, its sync
 // policy, and whether it is still IN-SYNC or deliberately DIVERGED.
+//
+// Content IS compared for a copy that claims to be IN-SYNC, but not here: the
+// cross-repo-copy-parity signature of the required `replay / replay` check reads this
+// list and compares each such copy, below its header, with the upstream's live main.
+// So editing an IN-SYNC copy alone passes this script and fails that check (#583).
 //
 // Entries carry their own src dir: the registry used to assume a single
 // directory (the installer's), which meant a copied module landing in the
