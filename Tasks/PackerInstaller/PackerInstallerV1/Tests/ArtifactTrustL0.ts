@@ -445,6 +445,15 @@ describe('artifact trust (class test #65/#78/#136/#198/#204)', function () {
             });
         }
 
+        it('ignores an oversized trust record instead of reading it', () => {
+            recordCachedBinaryHash(binary);
+            const trust = JSON.stringify({ sha256: actualDigest(), signed: true, sources: [] });
+            fs.writeFileSync(getCacheTrustSidecarPath(binary), trust);
+            assert.ok(readCacheTrust(binary), 'precondition: the same record is accepted at a normal size');
+            fs.writeFileSync(getCacheTrustSidecarPath(binary), trust + ' '.repeat(64 * 1024));
+            assert.strictEqual(readCacheTrust(binary), undefined);
+        });
+
         it('heals a torn record: re-recording restores a verifiable entry', async () => {
             const sidecar = getCacheHashSidecarPath(binary);
             fs.writeFileSync(sidecar, 'aabbccddeeff');

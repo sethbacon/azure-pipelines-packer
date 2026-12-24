@@ -52,6 +52,9 @@ type DownloadedZip = { zipPath: string; verified: boolean; signed: boolean };
  */
 type CacheTrust = { sha256: string; signed: boolean; sources: string[] };
 
+/** Far above any real trust record. A larger file is not one, and is not read. */
+const CACHE_TRUST_MAX_BYTES = 64 * 1024;
+
 /**
  * A downloaded artifact's hash did not match the expected checksum. Always fatal —
  * never downgradable. A VerificationFailure, so the cache-hit re-verification path
@@ -724,7 +727,9 @@ export function readCacheTrust(packerPath: string): CacheTrust | undefined {
     try {
         const recordedHash = fs.readFileSync(getCacheHashSidecarPath(packerPath), 'utf8').trim().toLowerCase();
         if (!SHA256_HEX_PATTERN.test(recordedHash)) return undefined;
-        const trust = JSON.parse(fs.readFileSync(getCacheTrustSidecarPath(packerPath), 'utf8')) as CacheTrust | null;
+        const trustPath = getCacheTrustSidecarPath(packerPath);
+        if (fs.statSync(trustPath).size > CACHE_TRUST_MAX_BYTES) return undefined;
+        const trust = JSON.parse(fs.readFileSync(trustPath, 'utf8')) as CacheTrust | null;
         if (trust && trust.sha256 === recordedHash && typeof trust.signed === 'boolean'
             && Array.isArray(trust.sources) && trust.sources.every(s => typeof s === 'string')) {
             return trust;

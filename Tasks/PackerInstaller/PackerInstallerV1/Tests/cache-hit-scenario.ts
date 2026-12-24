@@ -31,6 +31,7 @@ export function runCacheHit(options: {
     });
     tr.registerMock('fs', {
         chmodSync: () => { },
+        statSync: () => ({ size: 100 }),
         existsSync: (p: string) => p === '/tmp/packer-cached/packer.sha256',
         readFileSync: (p: string) => {
             if (p === '/tmp/packer-cached/packer.sha256') return RECORDED;
