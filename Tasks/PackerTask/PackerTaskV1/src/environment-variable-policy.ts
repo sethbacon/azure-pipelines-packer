@@ -33,7 +33,7 @@ import { EnvironmentVariableHelper, readUrlInput } from '@4cloudguru/pipeline-ta
  * credential would silently do nothing.
  */
 const MANAGED_ENV_PATTERNS = [
-    /^AWS_/, /^GOOGLE_/, /^PKR_VAR_oci_/, /^PKR_VAR_vsphere_/, /^PKR_VAR_arm_/, /PROXY$/i
+    /^AWS_/i, /^GOOGLE_/i, /^PKR_VAR_oci_/i, /^PKR_VAR_vsphere_/i, /^PKR_VAR_arm_/i, /PROXY$/i
 ];
 
 /**
@@ -65,16 +65,24 @@ const SECRET_SHAPED_KEY_PATTERN = /TOKEN|SECRET|PASSWORD|KEY/i;
  * variables too (credential-guards.ts), but a value that names an identity has
  * no legitimate reason to arrive through a builder-settings passthrough at all,
  * so it fails the task instead.
+ *
+ * Every pattern is case-insensitive (#573): Windows environment names are, so
+ * `aws_access_key_id` there IS `AWS_ACCESS_KEY_ID`.
  */
 const IDENTITY_SELECTING_ENV_PATTERNS = [
-    /^AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN|PROFILE|SHARED_CREDENTIALS_FILE|WEB_IDENTITY_TOKEN_FILE|ROLE_ARN|ROLE_SESSION_NAME)$/,
-    /^GOOGLE_(APPLICATION_CREDENTIALS|CREDENTIALS|OAUTH_ACCESS_TOKEN|GHA_CREDS_PATH)$/,
-    /^CLOUDSDK_AUTH_/,
-    /^PKR_VAR_arm_(client_id|client_secret|client_jwt|client_cert_path|tenant_id|subscription_id|oidc_request_url|oidc_request_token|use_azure_cli_auth)$/,
-    /^PKR_VAR_oci_/,
-    /^PKR_VAR_vsphere_(server|user|password|insecure_connection)$/,
-    /^OCI_CLI_/,
-    /^ARM_/,
+    /^AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN|PROFILE|SHARED_CREDENTIALS_FILE|WEB_IDENTITY_TOKEN_FILE|ROLE_ARN|ROLE_SESSION_NAME)$/i,
+    // Where the SDK sends its requests, STS included: on the WIF branch that is where
+    // the raw OIDC token is posted (#571). AWS_CONFIG_FILE can set the same endpoints,
+    // and select a role or an external credential process besides.
+    /^AWS_ENDPOINT_URL(_\w+)?$/i,
+    /^AWS_CONFIG_FILE$/i,
+    /^GOOGLE_(APPLICATION_CREDENTIALS|CREDENTIALS|OAUTH_ACCESS_TOKEN|GHA_CREDS_PATH)$/i,
+    /^CLOUDSDK_AUTH_/i,
+    /^PKR_VAR_arm_(client_id|client_secret|client_jwt|client_cert_path|tenant_id|subscription_id|oidc_request_url|oidc_request_token|use_azure_cli_auth)$/i,
+    /^PKR_VAR_oci_/i,
+    /^PKR_VAR_vsphere_(server|user|password|insecure_connection)$/i,
+    /^OCI_CLI_/i,
+    /^ARM_/i,
     // applyEnvironmentVariables() runs before any command dispatch, and every
     // dispatched command resolves its packer binary via packer.ts's
     // createToolRunner() -> tasks.which("packer", true), which searches
@@ -82,6 +90,25 @@ const IDENTITY_SELECTING_ENV_PATTERNS = [
     // WHICH packer binary this task's own tool resolution finds -- the same
     // class of identity selection as the other entries above (#339).
     /^PATH$/i,
+];
+
+/**
+ * Names that belong to the agent or alter how a process runs (#573). The
+ * passthrough writes to THIS process's environment before the task requests its
+ * OIDC token and writes its credential files, so these decide where the job's
+ * access token is sent (SYSTEM_COLLECTIONURI, SYSTEM_OIDCREQUESTURI), where secret
+ * files are written (AGENT_TEMPDIRECTORY), whether TLS is verified
+ * (NODE_TLS_REJECT_UNAUTHORIZED), and what code a child process loads (LD_PRELOAD).
+ *
+ * BUILD_* is deliberately limited to the one name this task reads (it goes into the
+ * derived AWS role session name): `BUILD_VERSION` and the like are ordinary
+ * builder settings.
+ */
+const PROTECTED_ENV_PATTERNS = [
+    /^(SYSTEM|AGENT|ENDPOINT|INPUT|SECUREFILE|VSTS)_/i,
+    /^BUILD_BUILDID$/i,
+    /^NODE_(OPTIONS|TLS_REJECT_UNAUTHORIZED|EXTRA_CA_CERTS)$/i,
+    /^(LD|DYLD)_/i,
 ];
 
 /** Sets any user-provided passthrough environment variables (tracked for cleanup). */
@@ -100,6 +127,9 @@ export function applyPassthroughEnvironmentVariables(): void {
         const value = trimmed.substring(idx + 1).trim();
         if (IDENTITY_SELECTING_ENV_PATTERNS.some((p) => p.test(key))) {
             throw new Error(`'environmentVariables' sets '${key}', which selects a cloud identity. Credentials must come from a service connection: this task resolves them per provider and masks them, whereas a passthrough value is unmasked and can take precedence over the service connection's own credentials in the provider SDK's resolution order. Remove '${key}' from 'environmentVariables' and configure the service connection instead.`);
+        }
+        if (PROTECTED_ENV_PATTERNS.some((p) => p.test(key))) {
+            throw new Error(`'environmentVariables' sets '${key}', which belongs to the pipeline agent or changes how processes run. Setting it here could redirect this job's access token or its credential files. Remove '${key}' from 'environmentVariables'; if the agent itself needs this setting, configure it on the agent.`);
         }
         if (MANAGED_ENV_PATTERNS.some((p) => p.test(key))) {
             // Deliberately NOT promising an overwrite: the previous wording
