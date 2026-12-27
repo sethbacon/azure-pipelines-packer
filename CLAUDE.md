@@ -126,7 +126,7 @@ azure-pipelines-packer/
 │   │                                         #     the check-proxy-parity gate from the tree it is
 │   │                                         #     analysing. Bump it in the change that bumps the
 │   │                                         #     packages; see below.
-│   ├── smoke-compiled-task.js               # CI: the Node20_1 smoke step -- runs a task's compiled
+│   ├── smoke-compiled-task.js               # CI: the smoke step -- runs a task's compiled
 │   │                                         #     entry point and fails a run that ended outside
 │   │                                         #     the task's own error handling, even at exit 0
 │   ├── test-check-minor-bumps.js            # CI self-tests for the three guards that carry one
@@ -144,7 +144,7 @@ azure-pipelines-packer/
 │                                            # their self-tests run in that repository's CI.
 └── .github/workflows/
     ├── unit-test.yml         # CI: version/provenance/discipline checks, build/test (Node 24 + a
-    │                         #     Node 20 load-only smoke per task), actionlint, zizmor
+    │                         #     compiled-task smoke per task), actionlint, zizmor
     ├── pr-checks.yml         # PR title convention, dependency review, Release PR Minor Bumps gate,
     │                         #     and the two release-parsing guards (release-please can parse the
     │                         #     squash; at most ONE breaking-change declaration across its commits)
@@ -308,34 +308,14 @@ copy, rather than reading a local `fetchOptions` spread that no longer exists he
 
 > **Resolved (was: Spike S1).** `packer-plugin-azure` does **not** read `ARM_*` environment variables — auth fields (`client_id`/`client_secret`/`client_jwt`/`tenant_id`/`subscription_id`/`use_azure_cli_auth`) are HCL-only (confirmed against `builder/azure/common/client/config.go`). The Azure handler injects `PKR_VAR_arm_client_id`/`PKR_VAR_arm_subscription_id`/`PKR_VAR_arm_tenant_id` plus either `PKR_VAR_arm_client_jwt` (WIF) or `PKR_VAR_arm_client_secret` (Service Principal); the template's `azure-arm` source block must reference them (see `docs/yaml-examples.md`). For Managed Identity, the handler deliberately injects **only** `subscription_id` — `packer-plugin-azure` falls back to MSI automatically when `tenant_id`/`client_secret`/`client_jwt`/`client_cert_path`/the OIDC fields are all unset, so the template must not set those either. ADO's MSI-scheme service connection does not expose a distinct client ID for a specific user-assigned identity, so only the VM's default identity is supported. The historical `client_jwt` "x5t header" rejection of Azure DevOps-issued OIDC tokens (`hashicorp/packer-plugin-azure#451`) is fixed upstream; use a recent plugin version.
 
-## Node 20 fallback handler — load-only, except for the verifying installer (#654)
+## Node 24 only
 
-Both `task.json` files declare a `Node20_1` execution handler alongside `Node24`, so older
-on-prem/air-gapped agents without the Node 24 runner can still invoke these tasks. Each task's CI leg
-has a "Set up Node 20 for Node20_1 handler smoke test" step that runs the already-compiled
-`src/index.js` under Node 20 with no ADO inputs supplied (#208), through
-`scripts/smoke-compiled-task.js`. That proves the compiled module graph parses and loads under Node 20
-— a Node-20-incompatible dependency or syntax construct fails it — but the task's own try/catch
-converts the resulting "input required" error into a caught failure before any real command,
-credential or verification logic runs. The exit code alone cannot carry that proof:
-`azure-pipelines-task-lib`'s process-wide `uncaughtException` listener records a load failure as
-`Unhandled: <message>` and lets the process exit 0, which is how undici 8 passed a bare
-`node src/index.js` in both tasks while neither could load on Node 20. The script also fails when a
-recorded result came from an uncaught path; `scripts/test-smoke-compiled-task.js` proves it does.
-For **PackerTaskV1** Node 24 is the sole behavioural gate; Node 20 is deliberately load-only, the
-same scope decision the sibling `azure-pipelines-terraform` repo made: running the full suite twice
-per task would roughly double CI time, and Node 20 is already EOL — the fallback exists for agents
-that have not upgraded their runner, not as a second fully-verified execution path.
-
-**PackerInstallerV1 is the exception**, mirroring the same split the sibling
-`azure-pipelines-terraform` repo made for its own verifying installers: its entire security value is
-verifying a downloaded binary (GPG signature over SHA256SUMS via `gpg-verifier.ts`), so the load-only
-smoke check alone would never exercise that verification logic — the try/catch short-circuits before
-it runs. Its job additionally runs the real, input-populated `npm test` suite after the Node 20 setup.
-The `check-enforced-disciplines` gate's `verification-real-tests-under-node20` check enforces this:
-a task shipping `gpg-verifier.ts`, `cosign-verifier.ts`, `tool-integrity.ts`, or a `verifySha256`
-function must have a real `npm test` step after its Node 20 setup; a non-verifying task (PackerTaskV1)
-stays load-only.
+Every `task.json` declares only the `Node24` execution handler. `minimumAgentVersion` is 4.265.1, the
+first agent with Node 24, and Microsoft removes Node 20 from the agent on February 1, 2027. After the
+unit tests, each task's CI leg runs the compiled `src/index.js` through `scripts/smoke-compiled-task.js`:
+the suites mock most dependencies, so only this step notices one that does not load. The exit code alone
+cannot show it, because `azure-pipelines-task-lib` records an uncaught load error and lets the process
+exit 0. `scripts/test-smoke-compiled-task.js` proves the check.
 
 ## Testing
 
@@ -357,7 +337,7 @@ the `check-enforced-disciplines` gate fails CI if either property regresses.
 | `@4cloudguru/pipeline-task-ado`            | Shared ADO task primitives — env var tracking, secure temp files, OIDC token generation    |
 | `@4cloudguru/pipeline-task-core`           | Shared crypto/HTTP/egress primitives — HTTP client, PEM normalization, verification typing |
 | `openpgp`                                  | GPG signature verification (installer)                                                     |
-| `undici`                                   | The `ProxyAgent` that `@4cloudguru/pipeline-task-ado` hands Node's built-in `fetch` as its dispatcher, in both tasks. Stays on **6.x**: 8.x does not load on Node 20, and Node 24's `fetch` rejects its `ProxyAgent` (`invalid onRequestStart method`). `Tests/ProxyDispatcherL0.ts` runs the real pair through a loopback proxy |
+| `undici`                                   | The `ProxyAgent` that `@4cloudguru/pipeline-task-ado` hands Node's built-in `fetch` as its dispatcher, in both tasks. Stays on **6.x**: Node 24's `fetch` rejects 8.x's `ProxyAgent` (`invalid onRequestStart method`). `Tests/ProxyDispatcherL0.ts` runs the real pair through a loopback proxy |
 | `mocha` + `ts-node`                        | Test framework                                                                             |
 
 ## Initiatives

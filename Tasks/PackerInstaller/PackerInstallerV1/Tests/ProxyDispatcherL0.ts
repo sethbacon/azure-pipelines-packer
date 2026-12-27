@@ -11,14 +11,13 @@ import * as path from 'path';
  * undici this task installs. Node's fetch is itself undici -- its own bundled
  * copy -- and a dispatcher from another major need not speak the same handler
  * protocol. undici 8's does not: under Node 24 every proxied request failed with
- * "invalid onRequestStart method", and under Node 20 undici 8 does not load at
+ * "invalid onRequestStart method", and under Node 20 undici 8 did not load at
  * all. Every mock-runner scenario registers a stub for `undici`, so nothing here
  * exercised the real pair until this row.
  *
  * It uses the real undici, resolved from pipeline-task-ado's own location so it
  * is the copy that package actually requires, the real global fetch, and a real
- * CONNECT proxy and target on loopback. It runs wherever the suite runs, which
- * for PackerInstallerV1 includes the Node 20 leg.
+ * CONNECT proxy and target on loopback.
  */
 
 interface ProxyAgentCtor { new (proxyUrl: string): object }
