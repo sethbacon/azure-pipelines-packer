@@ -3,7 +3,7 @@
 
 ## Implementation Status
 
-**Status: SHIPPED** — implemented and published to the Visual Studio Marketplace (currently `v1.2.4`). This document is retained as the founding plan for the `azure-pipelines-packer` repository; treat it as historical context rather than a live spec.
+**Status: SHIPPED** — implemented and published to the Visual Studio Marketplace. This document is retained as the founding plan for the `azure-pipelines-packer` repository; treat it as historical context rather than a live spec.
 
 ## Goal
 

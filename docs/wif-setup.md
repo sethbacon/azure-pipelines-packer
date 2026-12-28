@@ -319,6 +319,8 @@ HCP accepts this only for a service principal that belongs to a **project**. The
        templatePath: './images/ubuntu'
    ```
 
+The [end-to-end HCP Packer pipeline](yaml-examples.md#end-to-end-hcp-packer-pipeline) shows these inputs in a complete pipeline.
+
 The task writes two files that only the agent's user can read: the token, and a credential file that tells Packer how to exchange it. It passes the second one to Packer as `HCP_CRED_FILE` and deletes both after the command. Unlike the cloud providers, the token is renewed every two minutes while Packer runs, so a long build can still record its result in the registry.
 
 ## Long-running builds and WIF token lifetime

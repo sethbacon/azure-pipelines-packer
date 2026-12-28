@@ -76,7 +76,7 @@ action's source, not guessed from this repository's own workflow file.
 | --- | --- |
 | Workflow file | `.github/workflows/release-pr-guard.yml` |
 | Jobs that post it | `closing-keywords` (display name `Release PR closes only what it completes`) on every `pull_request` (`opened`, `edited`, `synchronize`, `reopened`); `link-regrade` (display name `Re-grade open release PRs against the live link graph`) on `schedule (*/5 * * * *)` and `workflow_dispatch` |
-| Action | `4cloudguru/shared-workflows/.github/actions/release-pr-closing-keywords@c52ee27a03d06eee94e13c7bb56385d4edfb94d4` (v1.28.0) |
+| Action | `4cloudguru/shared-workflows/.github/actions/release-pr-closing-keywords`, pinned by full commit SHA in that workflow |
 | How it posts | Neither job overrides the action's `status-context` input, so both inherit its default — literally `release-guard/link-regrade` in the action's `action.yml` — and post it as a **commit status** (`POST /repos/<repo>/statuses/<head-sha>` with an explicit `context=` field), not a check run. That is why it matches neither job's `name:`: a commit-status context is chosen by the caller at call time, independent of the job that calls it. The two jobs sharing one context is deliberate — it lets the scheduled re-grade overwrite the pull-request-time verdict on the same SHA. |
 | Token | this workflow's own `${{ secrets.GITHUB_TOKEN }}`, scoped `statuses: write` in both jobs' `permissions:` block — not a GitHub App |
 | Availability consequence | If `4cloudguru/shared-workflows` removes or breaks `release-pr-closing-keywords`, or this workflow file is removed or renamed, the context stops posting entirely and `main` blocks every pull request here — and, because the workflow is byte-identical, in `azure-pipelines-terraform` and `azure-pipelines-release-docs` too. |
@@ -154,8 +154,13 @@ azure-pipelines-packer/
     ├── release.yml           # Tag-triggered: build, sign, attest, publish, draft/undraft release
     ├── release-please.yml    # main-triggered: version-bump PR automation
     ├── release-pr-minor-bumps.yml # Release-PR-triggered: auto-applies per-task Minor bumps
+    ├── release-pr-guard.yml  # Posts release-guard/link-regrade; see Branch Protection above
     ├── codeql.yml            # CodeQL analysis (PR, push to main, weekly)
-    └── weekly-security.yml   # OSV scan, GPG key freshness, stale-Dependabot check
+    ├── workflow-hardening.yml # SHA pins, --ignore-scripts, timeouts and egress policy of every workflow
+    ├── signature-replay.yml  # Replays the defect-class signatures of security-orchestration
+    ├── dependabot-ci-health.yml # Daily check that Dependabot PRs get a working CI run
+    └── weekly-security.yml   # OSV scan, GPG key freshness, marketplace environment protection,
+                              #     stale-Dependabot check
 ```
 
 ### Where the class gates live

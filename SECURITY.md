@@ -23,7 +23,7 @@ Only the latest published release receives security fixes. If you are running an
 
 ## Credential handling
 
-This extension injects cloud credentials as environment variables (never as CLI arguments) and clears every tracked variable in a `finally` block after each command. Secret values are registered with the agent's secret masker. Temporary credential files (OIDC tokens, GCP credential JSON, OCI/vSphere key material) are written with restrictive permissions and removed during cleanup. If you discover a case where a secret is logged, persisted, or leaked, please report it via the private advisory link above.
+This extension injects cloud credentials as environment variables (never as CLI arguments) and clears every tracked variable in a `finally` block after each command. Secret values are registered with the agent's secret masker. Temporary credential files (OIDC tokens, GCP credential JSON, OCI keys and session tokens, the HCP credential file) are written with restrictive permissions and removed during cleanup. So is the access token that Packer itself saves in the home folder of the agent's user when it signs in to HCP. If you discover a case where a secret is logged, persisted, or leaked, please report it via the private advisory link above.
 
 **Upstream residual: `secureVarsFile` download disables TLS certificate validation on a proxy-configured agent.** `secure-file-loader.ts` wraps `azure-pipelines-tasks-securefiles-common` (Microsoft's own library) to download a `secureVarsFile`. That library's `SecureFileHelpers` unconditionally sets `ignoreSslError: true` on its ADO WebApi connection whenever `tl.getHttpProxyConfiguration()` returns a proxy — this task's own code never opts into that, and cannot opt out of it. On an agent configured with an HTTP(S) proxy, the secure-file download — authenticated with the job's `SystemVssConnection` token and returning the user's secret var-file — runs over a TLS channel with certificate validation disabled, so a MITM positioned at or behind the proxy could capture the token/file content or substitute var-file contents (packer variable poisoning). This does not trigger on an agent with no proxy configured, which is the common case. Track the upstream `microsoft/azure-pipelines-tasks` repository for a fix; in the meantime, on a proxy-configured self-hosted agent, prefer a `PKR_VAR_<name>` environment variable, mapped from a secret pipeline variable in the step's `env:` block, over `secureVarsFile` for values sensitive enough that this matters:
 
@@ -148,7 +148,7 @@ The token does exist in the memory and environment of that job while it runs. Tw
 
 ## Standing OSV residuals
 
-Each task's job in `unit-test.yml` runs `npm audit --omit=dev --audit-level=high`, so a **moderate or low** severity advisory in a production dependency does not fail the PR/push build. That gap is covered by `weekly-security.yml`'s `osv-scan` job, which runs the shared [`4cloudguru/shared-workflows`](https://github.com/4cloudguru/shared-workflows) `osv-scan` action with no severity filter and files (or comments on) a tracked GitHub issue labeled `security, dependencies`. That scan reports one standing residual, suppressed in the root `osv-scanner.toml`, which filters only the root lockfile beside it; both task lockfiles are scanned unfiltered.
+Each task's job in `unit-test.yml` runs `npm audit --omit=dev --audit-level=high`, so a **moderate or low** severity advisory in a production dependency does not fail the PR/push build. That gap is covered by `weekly-security.yml`'s `osv-scan` job, which runs the shared [`4cloudguru/shared-workflows`](https://github.com/4cloudguru/shared-workflows) `osv-scan` action with no severity filter and files (or comments on) a tracked GitHub issue labeled `security, dependencies`. That scan currently reports no standing residual, and nothing is suppressed: the repository carries no `osv-scanner.toml`.
 
 `glob` (GHSA-c6wh-w8c3-cv3g, moderate) is no longer a residual. It was suppressed for `glob` 7.2.3, installed only because the root's `"shelljs": "0.8.5"` override (see `braces` below) declares `glob ^7.0.0`. On 2026-12-23 the suppression was removed, and the root `osv-scanner.toml` that held only that entry was deleted. The advisory had been narrowed to `glob` 14.0.0 up to 14.0.6, and the root now overrides every `glob` to `^15.0.8`, so the unsupported 7.x copy is gone. `shelljs` 0.8.5 was not written against `glob` 15, so it was tested: listing, copying, moving, deleting and wildcards give the same results on both, except that `glob` 15 does not sort its matches. `tfx-cli` 0.23.2 passes `shelljs` only literal paths. The `shelljs` override stays until `braces` ships a patched release.
 
@@ -205,6 +205,8 @@ cosign verify-blob "pipeline-tasks-packer-<version>.vsix" \
 ```bash
 gh attestation verify "pipeline-tasks-packer-<version>.vsix" --repo sethbacon/azure-pipelines-packer
 ```
+
+From 1.7.0 on, releases are immutable: GitHub refuses to change the files of a published release or to move its tag.
 
 Pinning `--certificate-identity-regexp` to the `release.yml` workflow ref and `--certificate-oidc-issuer` to the GitHub Actions issuer is what makes the signature meaningful — without those, a signature from any workflow or any issuer would pass.
 

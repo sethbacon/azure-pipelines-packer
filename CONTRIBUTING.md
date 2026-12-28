@@ -62,6 +62,7 @@ npm install --include=dev
    npm run compile   # zero TypeScript errors required
    npm run lint      # eslint src/
    npm test          # all tests must pass
+   npm run test:coverage   # the same tests, plus the coverage floors that CI enforces
    ```
 
 4. Open a PR to `main` with a conventional-commit title.
@@ -82,7 +83,7 @@ npm install --include=dev
      its resolved destination, on every redirect hop); and the documented claims in these
      files must match what the tree and its workflows actually do, which is that
      repository's `check-docs-claims` action on the same pin.
-   - `Build and Test Packer Task V1` — lint, compile and unit tests, on Ubuntu and Windows × Node 24.
+   - `Build and Test Packer Task V1` — lint, compile, unit tests with the coverage floors for the task and for every single file, and a start of the compiled task, on Ubuntu and Windows × Node 24.
    - `Build and Test Packer Installer V1` — same, for the installer task.
    - `Workflow Security` — actionlint checks the workflow schema and zizmor scans
      for workflow-security anti-patterns, both from `4cloudguru/shared-workflows`'
@@ -161,6 +162,8 @@ npm install --include=dev
    `Breaking-change footers survive the squash` counts breaking-change
    declarations across the commits being concatenated.
 
+6. Squash-merge when CI passes and the PR is approved; the branch is deleted automatically.
+
 ## One breaking change per merged commit
 
 This repository squash-merges with `squash_merge_commit_message=COMMIT_MESSAGES`,
@@ -176,8 +179,6 @@ concatenates them back. Either open one PR per breaking change, or combine them
 into a single `BREAKING CHANGE:` footer and write each one up in the upgrade
 guide. A footer and a `!` header in the same commit are one declaration, not
 two, and are fine.
-
-6. Squash-merge when CI passes and the PR is approved; the branch is deleted automatically.
 
 ## Testing
 
@@ -219,7 +220,7 @@ Releases are automated via [release-please](https://github.com/googleapis/releas
    - `Tasks/PackerInstaller/PackerInstallerV1/task.json` — if PackerInstallerV1 changed
 
 4. Merge the Release PR. release-please creates a draft GitHub Release and pushes the `vX.Y.Z` tag.
-5. The `release.yml` workflow fires on the tag: verifies the tag is on `main` and matches the manifest version, runs full CI, builds the bundle, packages the `.vsix`, generates CycloneDX SBOMs + a cosign keyless signature, creates a draft GitHub Release, publishes to the VS Marketplace (behind the `marketplace` environment approval), then undrafts the release.
+5. The `release.yml` workflow fires on the tag: verifies the tag is on `main` and matches the manifest version, runs full CI, builds the bundle, packages the `.vsix`, generates CycloneDX SBOMs + a cosign keyless signature, attaches them to the draft GitHub Release, publishes to the VS Marketplace (behind the `marketplace` environment approval), then undrafts the release. A published release is immutable and its tag cannot be moved or deleted, so a mistake is corrected with a new version.
 
 **Required secrets/variables:**
 
