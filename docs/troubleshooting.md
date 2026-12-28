@@ -51,6 +51,10 @@ A cached version is downloaded again and compared when it was cached without a c
 
 A pinned version that is cached and verified is used without contacting the source, so it also works while the agent is offline. A version that was cached by release 1.7.1 or earlier of this extension is downloaded and compared once more, so let the agent reach the source once after the update.
 
+## Installer: "is not the file that was installed there"
+
+The cached Packer no longer matches the checksum that was recorded when it was installed. The task does not use it, and fails on that agent until the folder it names is deleted. Find out first what changed the file. A disk error or an interrupted copy is harmless; another job that writes to the tool cache is not.
+
 ## `latest` resolves to an unexpected version
 
 - For `hashicorp`/`mirror`, `latest` is resolved via the HashiCorp checkpoint API. If it is unreachable the installer **fails the task** — it does not fall back to a pinned version (#78). Someone who asked for `latest` often did so precisely for security currency, so a selective outage of the version endpoint must not silently hand them a since-superseded release. Pin an explicit `packerVersion` for reproducible builds, and to be unaffected by a checkpoint outage at all.
@@ -120,7 +124,7 @@ It is empty, with a warning, when the id contains anything other than letters, d
 
 ## `fmt` fails the build
 
-`fmt` defaults to check mode (`-check -diff`). A non-zero exit means files are not canonically formatted — run `packer fmt` locally, or set `fmtWrite: true` to reformat in place. With `fmtWrite: true` the task shows the differences and writes them, and does not fail because of them, whatever `fmtCheck` says.
+`fmt` defaults to check mode (`-check -diff`). A non-zero exit means files are not canonically formatted — run `packer fmt` locally, or set `fmtWrite: true` to reformat in place. With `fmtWrite: true` the task shows the differences and writes them, and does not fail because of them, whatever `fmtCheck` says. With both `fmtCheck: false` and `fmtWrite: false`, it lists the files that are not formatted and changes nothing; versions up to 1.7.2 rewrote them.
 
 ## Plugin download is rate-limited
 

@@ -25,6 +25,8 @@ Only the latest published release receives security fixes. If you are running an
 
 This extension injects cloud credentials as environment variables (never as CLI arguments) and clears every tracked variable in a `finally` block after each command. Secret values are registered with the agent's secret masker. Temporary credential files (OIDC tokens, GCP credential JSON, OCI keys and session tokens, the HCP credential file) are written with restrictive permissions and removed during cleanup. So is the access token that Packer itself saves in the home folder of the agent's user when it signs in to HCP. If you discover a case where a secret is logged, persisted, or leaked, please report it via the private advisory link above.
 
+**Residual: a job that is killed leaves its credential files behind.** Cleanup runs when a command succeeds, fails or is cancelled. It cannot run when the process is ended by `SIGKILL`, by the system because memory ran out, or by a machine that stops. The credential files then stay in the agent's temporary folder, and the HCP access token stays in `~/.config/hcp/creds-cache.json`. The agent normally empties its temporary folder between jobs, but the task cannot rely on that for a self-hosted agent. Use agents that are discarded after each job, or delete both locations regularly.
+
 **Upstream residual: `secureVarsFile` download disables TLS certificate validation on a proxy-configured agent.** `secure-file-loader.ts` wraps `azure-pipelines-tasks-securefiles-common` (Microsoft's own library) to download a `secureVarsFile`. That library's `SecureFileHelpers` unconditionally sets `ignoreSslError: true` on its ADO WebApi connection whenever `tl.getHttpProxyConfiguration()` returns a proxy — this task's own code never opts into that, and cannot opt out of it. On an agent configured with an HTTP(S) proxy, the secure-file download — authenticated with the job's `SystemVssConnection` token and returning the user's secret var-file — runs over a TLS channel with certificate validation disabled, so a MITM positioned at or behind the proxy could capture the token/file content or substitute var-file contents (packer variable poisoning). This does not trigger on an agent with no proxy configured, which is the common case. Track the upstream `microsoft/azure-pipelines-tasks` repository for a fix; in the meantime, on a proxy-configured self-hosted agent, prefer a `PKR_VAR_<name>` environment variable, mapped from a secret pipeline variable in the step's `env:` block, over `secureVarsFile` for values sensitive enough that this matters:
 
 ```yaml
@@ -37,6 +39,14 @@ This extension injects cloud credentials as environment variables (never as CLI 
 ```
 
 Declare the variable in the template with `sensitive = true`; Packer silently ignores a `PKR_VAR_` for a variable the template does not declare. Do not use `packerVariables` or a `-var` argument for a secret: both put the value on Packer's command line, where other processes on the agent can read it, and the task echoes them in the build log.
+
+## Templates are trusted code
+
+Packer runs whatever the template tells it to, and the credentials of the service connections are in its environment. A `shell-local` provisioner or a plugin can read them and send them anywhere. Masking only hides values in the log. Whoever can change the template, or a script or plugin it uses, can therefore use those credentials.
+
+- Do not run `build`, `validate`, `console` or a `custom` command with a privileged service connection on a template that you have not reviewed, such as one in a pull request from a fork.
+- To check pull requests, use `fmt` and `validate` with `syntaxOnly: true`. Neither needs a service connection or starts a plugin.
+- Give each service connection only the rights that its builds need, and add an approval check to it in Azure DevOps.
 
 ## Security-relevant toggles
 
@@ -109,7 +119,7 @@ a pipeline that does not set it sees identical behavior to before this input exi
 trades the sidecar's no-network performance benefit for a control that does not depend on the
 co-located sidecar at all. To force a full re-verification of one suspect cache entry (e.g. after a
 mirror compromise is discovered) without enabling it fleet-wide, delete the tool's cached-version
-directory (or just the `.sha256` sidecar in it) under the agent's `_work/_tool` cache and re-run.
+directory (or just the `.sha256` sidecar beside it) under the agent's `_work/_tool` cache and re-run.
 
 ## Plugin installation trust is delegated to Packer itself (`PipelinePacker@1`)
 
@@ -202,7 +212,7 @@ Each GitHub Release attaches the `.vsix`, a cosign keyless signature bundle (`*.
 ```bash
 cosign verify-blob "pipeline-tasks-packer-<version>.vsix" \
   --bundle "pipeline-tasks-packer-<version>.vsix.bundle" \
-  --certificate-identity-regexp '^https://github\.com/sethbacon/azure-pipelines-packer/\.github/workflows/release\.yml@refs/tags/v.*$' \
+  --certificate-identity 'https://github.com/sethbacon/azure-pipelines-packer/.github/workflows/release.yml@refs/tags/v<version>' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'
 ```
 
@@ -214,7 +224,7 @@ gh attestation verify "pipeline-tasks-packer-<version>.vsix" --repo sethbacon/az
 
 From 1.7.0 on, releases are immutable: GitHub refuses to change the files of a published release or to move its tag.
 
-Pinning `--certificate-identity-regexp` to the `release.yml` workflow ref and `--certificate-oidc-issuer` to the GitHub Actions issuer is what makes the signature meaningful — without those, a signature from any workflow or any issuer would pass.
+Pinning `--certificate-identity` to the `release.yml` workflow at the release's own tag and `--certificate-oidc-issuer` to the GitHub Actions issuer is what makes the signature meaningful — without those, a signature from any workflow, release or issuer would pass.
 
 ## Preferred Languages
 

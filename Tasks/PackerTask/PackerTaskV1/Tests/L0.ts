@@ -76,14 +76,15 @@ describe('PackerTask Test Suite', function () {
         });
     }
 
-    function expectFailure(file: string) {
+    /** `reason` is part of the message: a scenario that fails for another reason proves nothing about its guard. */
+    function expectFailure(file: string, reason: string) {
         it(file, async () => {
             const tp = path.join(__dirname, `${file}.js`);
             const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
             await tr.runAsync();
             runValidations(() => {
                 assert.ok(tr.failed, 'task should have failed');
-                assert.ok(tr.errorIssues.length > 0, 'should have an error issue');
+                assert.ok(tr.errorIssues.some(e => e.includes(reason)), `expected '${reason}' in: ${tr.errorIssues}`);
             }, tr);
         });
     }
@@ -146,7 +147,7 @@ describe('PackerTask Test Suite', function () {
     expectSuccess('ValidateSyntaxOnly');
     expectSuccess('InitUpgrade');
     expectSuccess('FmtCheckSuccess');
-    expectFailure('FmtCheckCapitalTrueFail');  // #331: 'True' from unquoted YAML must keep -check ON
+    expectFailure('FmtCheckCapitalTrueFail', 'Some files are not formatted');  // #331: 'True' from unquoted YAML must keep -check ON
     expectSuccess('PluginsInstalled');
     expectSuccess('PluginsInstall');
     expectSuccess('OnErrorValidValueSuccess');           // #339: negative control for OnErrorInjectionReject
@@ -170,7 +171,7 @@ describe('PackerTask Test Suite', function () {
     });
 
     // --- Failure mapping ---
-    expectFailure('FmtFail');
+    expectFailure('FmtFail', 'Some files are not formatted');
 
     // --- Provider auth handlers (environment-variable injection) ---
     // Secret-bearing paths also assert the credential was masked (tasks.setSecret),
@@ -287,20 +288,20 @@ describe('PackerTask Test Suite', function () {
     expectSuccess('OciValidateCleanupFail');
 
     // --- Fail-closed / hardening regressions ---
-    expectFailure('AwsStaticIncompleteCredsReject');
-    expectFailure('OciTenancyInvalidReject');
-    expectFailure('AwsWifMissingServiceConnReject');   // #73
-    expectFailure('GcpWifMissingServiceConnReject');   // #73
-    expectFailure('VsphereEmptyPasswordReject');       // #74
-    expectFailure('VsphereMissingServiceConnReject');       // #141
-    expectFailure('VsphereServerUrlUnparseableReject');     // #141
-    expectFailure('AzureUndefinedSchemeReject');               // #97
-    expectFailure('AzureMissingServicePrincipalSecretReject'); // #97
-    expectFailure('AzureUnknownSchemeRejects');                // #111
-    expectFailure('Hcl2UpgradeTraversalReject');               // #100
-    expectFailure('FixOutputTraversalReject');                 // #111
-    expectFailure('VariableFilesTraversalReject');             // #339
-    expectFailure('VariableFilesSymlinkReject');                // #339
+    expectFailure('AwsStaticIncompleteCredsReject', "service connection 'AWS' field 'password' is missing or empty");
+    expectFailure('OciTenancyInvalidReject', "field 'tenancy' contains characters that are not allowed");
+    expectFailure('AwsWifMissingServiceConnReject', 'An AWS service connection is required');   // #73
+    expectFailure('GcpWifMissingServiceConnReject', 'A GCP service connection is required');   // #73
+    expectFailure('VsphereEmptyPasswordReject', "service connection 'vsphere' field 'password' is missing or empty");       // #74
+    expectFailure('VsphereMissingServiceConnReject', 'A vSphere service connection is required');       // #141
+    expectFailure('VsphereServerUrlUnparseableReject', 'has an invalid server URL');     // #141
+    expectFailure('AzureUndefinedSchemeReject', 'has no authorization scheme');               // #97
+    expectFailure('AzureMissingServicePrincipalSecretReject', "field 'serviceprincipalkey' is missing or empty"); // #97
+    expectFailure('AzureUnknownSchemeRejects', "Unrecognized authorization scheme 'certificate'");                // #111
+    expectFailure('Hcl2UpgradeTraversalReject', "hclOutputFile '../../evil.pkr.hcl' resolves outside");               // #100
+    expectFailure('FixOutputTraversalReject', "fixOutputFile '../../evil.json' resolves outside");                 // #111
+    expectFailure('VariableFilesTraversalReject', "variableFiles entry '../../evil.pkrvars.hcl' resolves outside");             // #339
+    expectFailure('VariableFilesSymlinkReject', "variableFiles entry 'link/secret.pkrvars.hcl' resolves outside");                // #339
     expectSuccess('ConsoleExpressionSuccess');                 // #111
     expectSuccess('VsphereServerUserinfoStripped');            // #110
     // #1105 class row (credential-capable input read through task-lib's logging
@@ -318,10 +319,10 @@ describe('PackerTask Test Suite', function () {
             assert.ok(tr.stdout.includes('##vso[task.setsecret]s3cr3t'), 'the userinfo password must be registered with the masker');
         }, tr);
     });
-    expectFailure('VsphereServerInvalidCharsetReject');        // #110
-    expectFailure('EnvironmentVariablesIdentityReject');        // #187
-    expectFailure('PluginsSubCommandInjectionReject');          // #339: pickList is UI-only
-    expectFailure('OnErrorInjectionReject');                    // #339: pickList is UI-only
+    expectFailure('VsphereServerInvalidCharsetReject', 'outside the allowed hostname[:port] charset');        // #110
+    expectFailure('EnvironmentVariablesIdentityReject', "sets 'AWS_ACCESS_KEY_ID', which selects a cloud identity");        // #187
+    expectFailure('PluginsSubCommandInjectionReject', "Unrecognized plugins sub-command 'install --extra-flag'");          // #339: pickList is UI-only
+    expectFailure('OnErrorInjectionReject', "Unrecognized onError value 'not-a-real-value'");                    // #339: pickList is UI-only
     // #339: field-specific grammar. Pinned to the specific validation message
     // (not just "the task failed") so a mutation that deletes the pattern
     // argument can't hide behind GcpWifValidationOnlyL0.js failing for some
@@ -509,6 +510,20 @@ describe('PackerTask Test Suite', function () {
 
         assert.strictEqual(process.env['PACKER_TEST_EMERGENCY_CLEANUP'], undefined,
             'emergencyCleanup() must clear tracked env vars regardless of whether execute() ever ran');
+    });
+
+    it('cleanup removes the files while the variables are still set, and the variables even when that fails', async () => {
+        const parent = new ParentCommandHandler();
+        let during: string | undefined;
+        const handler = {
+            executeCommand: async () => { EnvironmentVariableHelper.setEnvironmentVariable('PACKER_TEST_CLEANUP_ORDER', 'value'); return 0; },
+            cleanupTempFiles: () => { during = process.env['PACKER_TEST_CLEANUP_ORDER']; throw new Error('disk error'); },
+        };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a stand-in for the provider handler
+        (parent as any).createHandler = () => handler;
+        await assert.rejects(parent.execute('none', 'build'), /disk error/);
+        assert.strictEqual(during, 'value');
+        assert.strictEqual(process.env['PACKER_TEST_CLEANUP_ORDER'], undefined);
     });
 
     it('FixOutputWritten', async () => {

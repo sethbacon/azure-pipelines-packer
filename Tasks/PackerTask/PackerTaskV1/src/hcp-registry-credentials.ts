@@ -74,7 +74,8 @@ export function readHcpIdentity(): HcpIdentity | undefined {
  */
 export class HcpRegistryCredentials {
     private renewal: NodeJS.Timeout | undefined;
-    private cached: { section: string; key: string } | undefined;
+    /** Where the HCP SDK saves its access token. Decided once, so that a later change of HOME cannot hide it. */
+    private cached: { file: string; section: string; key: string } | undefined;
 
     /** @param writeTrackedFile writes a file only the agent's user can read, and deletes it after the command. */
     constructor(private readonly writeTrackedFile: (prefix: string, ext: string, content: string) => string) { }
@@ -104,7 +105,7 @@ export class HcpRegistryCredentials {
         neutralizeEnvironmentVariables([...HCP_REDIRECTING_ENV, 'HCP_CRED_FILE'], 'HCP');
         EnvironmentVariableHelper.setEnvironmentVariable('HCP_CLIENT_ID', clientId, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable('HCP_CLIENT_SECRET', clientSecret, true, true);
-        this.cached = { section: 'service-principals', key: clientId };
+        this.cached = { file: tokenCacheFile(), section: 'service-principals', key: clientId };
     }
 
     /** Packer exchanges the Azure DevOps token for an HCP access token itself, as this file tells it to. */
@@ -118,7 +119,7 @@ export class HcpRegistryCredentials {
         // The client ID and secret come first in the SDK, so an inherited pair would replace the token.
         neutralizeEnvironmentVariables([...HCP_REDIRECTING_ENV, 'HCP_CLIENT_ID', 'HCP_CLIENT_SECRET'], 'HCP Workload Identity Federation');
         EnvironmentVariableHelper.setEnvironmentVariable('HCP_CRED_FILE', credentialFile, false, true);
-        this.cached = { section: 'workloads', key: provider };
+        this.cached = { file: tokenCacheFile(), section: 'workloads', key: provider };
         this.renewal = setInterval(() => void this.renewToken(serviceName, tokenFile), TOKEN_RENEWAL_MS).unref();
     }
 
@@ -142,11 +143,10 @@ export class HcpRegistryCredentials {
      */
     private forgetAccessToken(): void {
         if (!this.cached) return;
-        const { section, key } = this.cached;
-        const file = path.join(os.homedir(), '.config', 'hcp', 'creds-cache.json');
+        const { file, section, key } = this.cached;
         try {
             if (fs.statSync(file).size > TOKEN_CACHE_MAX_BYTES) throw new Error(`it is larger than ${TOKEN_CACHE_MAX_BYTES} bytes`);
-            const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const cache = parseTokenCache(fs.readFileSync(file, 'utf8'));
             if (!cache?.[section]?.[key]) return;
             delete cache[section][key];
             replaceSecretFile(file, JSON.stringify(cache));
@@ -155,6 +155,20 @@ export class HcpRegistryCredentials {
                 tasks.warning(`Could not remove the HCP access token that Packer saved in '${file}': ${error}`);
             }
         }
+    }
+}
+
+/** The path is fixed in the HCP SDK. */
+function tokenCacheFile(): string {
+    return path.join(os.homedir(), '.config', 'hcp', 'creds-cache.json');
+}
+
+/** JSON.parse quotes the text around a mistake in its message, and this text holds tokens. */
+function parseTokenCache(text: string): Record<string, Record<string, unknown>> | undefined {
+    try {
+        return JSON.parse(text);
+    } catch {
+        throw new Error('it is not valid JSON');
     }
 }
 

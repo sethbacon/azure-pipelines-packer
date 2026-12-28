@@ -172,6 +172,37 @@ jobs:
       - name: Compare embedded key against HashiCorp's published key
         run: node scripts/check-gpg-key-freshness.cjs
 
+  # ── Behaviour of a real Packer ────────────────────────
+  real-packer:
+    name: Check the newest Packer against what the tasks expect
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # hardening-exception: egress-audit — this job installs from the npm registry,
+      #   downloads Packer from HashiCorp and clones this repository; harden-runner has
+      #   never run in this repository, so no endpoint baseline exists and a block policy
+      #   written without one fails closed on its first run; audit is what produces that list
+      - name: Harden the runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      # Both npm scripts pass --ignore-scripts.
+      - name: Install dependencies
+        run: |
+          npm ci --ignore-scripts
+          npm run deps
+      - name: Compile
+        run: npm run compile
+      - name: Install the newest Packer with the installer task and check it
+        run: node scripts/check-real-packer.js
+
   # ── Marketplace environment protection canary ─────────
   verify-marketplace-environment-protection:
     name: Verify marketplace environment protection
@@ -279,6 +310,7 @@ jobs:
         ci,
         osv-scan,
         gpg-key-freshness,
+        real-packer,
         verify-marketplace-environment-protection,
         stale-dependabot,
       ]

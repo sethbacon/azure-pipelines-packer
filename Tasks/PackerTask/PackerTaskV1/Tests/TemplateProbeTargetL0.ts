@@ -82,6 +82,23 @@ describe('credential variable check: target and legacy JSON', () => {
         await assert.rejects(() => handlerPrinting(JSON_MODE).handleProvider(), /never reads PKR_VAR_arm_client_jwt/);
     });
 
+    it('runs packer inspect silently and without the PKR_VAR_ values it would print', async () => {
+        const handler = handlerPrinting('var.arm_client_jwt: ""\nvar.other: var.arm_client_jwt\n');
+        const capture = handler.execWithStdoutCapture;
+        let options: any;
+        handler.execWithStdoutCapture = (tool: any, given: any) => { options = given; return capture(tool, given); };
+        const names = ['PKR_VAR_arm_client_secret', 'PKR_VAR_probe_test', 'PROBE_TEST_KEPT'];
+        for (const name of names) process.env[name] = 'inherited-from-agent';
+        try {
+            await handler.handleProvider();
+        } finally {
+            for (const name of names) delete process.env[name];
+        }
+        assert.strictEqual(options.silent, true);
+        assert.deepStrictEqual(Object.keys(options.env).filter(name => name.startsWith('PKR_VAR_')), []);
+        assert.strictEqual(options.env.PROBE_TEST_KEPT, 'inherited-from-agent');
+    });
+
     it('takes the last argument of a command line', () => {
         assert.strictEqual(lastArgument('build -force "my images/a.pkr.hcl"  '), 'my images/a.pkr.hcl');
         assert.strictEqual(lastArgument('build'), 'build');

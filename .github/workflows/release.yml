@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       sha: ${{ steps.resolve-sha.outputs.sha }}
+      signer: ${{ steps.signer.outputs.regexp }}
     steps:
       # hardening-exception: egress-audit — this job clones this repository;
       #   harden-runner has never run in this repository, so no endpoint baseline
@@ -138,6 +139,14 @@ jobs:
         # attest and draft-release a commit that was not the tag (#109). Pinning
         # the SHA here also closes the tag-move race for a tag-triggered run.
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Name the only signer that later jobs accept
+        id: signer
+        # This workflow on this tag. A VSIX that was signed for another release is refused.
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          IDENTITY="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${TAG}"
+          echo "regexp=^${IDENTITY//./\\.}\$" >> "$GITHUB_OUTPUT"
 
   ci:
     # Raised for the workflow-security-record job inside unit-test.yml. A
@@ -398,7 +407,7 @@ jobs:
       - name: Verify VSIX signature before release
         uses: 4cloudguru/shared-workflows/.github/actions/verify-vsix-signature@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
-          certificate-identity-regexp: '^https://github\.com/sethbacon/azure-pipelines-packer/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+          certificate-identity-regexp: ${{ needs.guard.outputs.signer }}
       - name: Create draft GitHub Release
         id: create_release
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
@@ -509,7 +518,7 @@ jobs:
       - name: Verify VSIX signature before publish
         uses: 4cloudguru/shared-workflows/.github/actions/verify-vsix-signature@756444043b49a57979b0f21550847c4b8226b71c # v1.30.2
         with:
-          certificate-identity-regexp: '^https://github\.com/sethbacon/azure-pipelines-packer/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'
+          certificate-identity-regexp: ${{ needs.guard.outputs.signer }}
       # Authenticate to Microsoft Entra via GitHub OIDC (federated credential) —
       # no stored secret. The service principal is a member of the 'sethbacon'
       # Marketplace publisher. Replaces the deprecated full-scoped TFX_PAT.

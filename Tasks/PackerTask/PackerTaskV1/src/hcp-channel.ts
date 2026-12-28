@@ -2,9 +2,14 @@ import tasks = require('azure-pipelines-task-lib/task');
 import { createProxyTunnelAgent, httpsRequest, isRetryableHttpStatus, retryAsync, truncateForLog, validateUrlPathSegment } from '@4cloudguru/pipeline-task-core';
 import { HcpIdentity, readHcpIdentity, requestToken } from './hcp-registry-credentials';
 
-/** The addresses Packer uses itself. The task sends credentials to them, so they cannot be changed. */
-const HCP_API = 'https://api.cloud.hashicorp.com';
-const HCP_TOKEN_URL = 'https://auth.idp.hashicorp.com/oauth2/token';
+/**
+ * The addresses Packer uses itself, by HCP geography (config/geography in hcp-sdk-go). The task
+ * sends credentials to them, so nothing else can be configured.
+ */
+const HCP_ADDRESSES = new Map([
+    ['us', { api: 'https://api.cloud.hashicorp.com', token: 'https://auth.idp.hashicorp.com/oauth2/token' }],
+    ['eu', { api: 'https://api.cloud.eu.hashicorp.com', token: 'https://auth.idp.eu.hashicorp.com/oauth2/token' }],
+]);
 const HCP_AUDIENCE = 'https://api.hashicorp.cloud';
 
 const TIMEOUT_MS = 30_000;
@@ -22,9 +27,10 @@ export async function assignVersionToChannel(): Promise<void> {
     const [bucket, channel, fingerprint] = ['hcpBucketName', 'hcpChannelName', 'hcpVersionFingerprint']
         .map(name => validateUrlPathSegment(name, tasks.getInput(name, false) ?? ''));
 
-    const headers = { Authorization: `Bearer ${await signIn(identity)}` };
-    const organization = await findOrganization(headers);
-    const url = `${HCP_API}/packer/2023-01-01/organizations/${organization}/projects/${identity.projectId}/buckets/${bucket}/channels/${channel}`;
+    const addresses = hcpAddresses();
+    const headers = { Authorization: `Bearer ${await signIn(identity, addresses)}` };
+    const organization = await findOrganization(addresses.api, headers);
+    const url = `${addresses.api}/packer/2023-01-01/organizations/${organization}/projects/${identity.projectId}/buckets/${bucket}/channels/${channel}`;
     const answer = await request<{ channel?: { version?: { name?: string } } }>('PATCH', url, headers, {
         version_fingerprint: fingerprint,
         update_mask: 'versionFingerprint',
@@ -33,15 +39,25 @@ export async function assignVersionToChannel(): Promise<void> {
     console.log(`Channel '${channel}' of HCP Packer bucket '${bucket}' now points to ${version} (fingerprint ${fingerprint}).`);
 }
 
+/** Packer reads HCP_GEOGRAPHY too, so the build and the promotion reach the same HCP. */
+function hcpAddresses(): { api: string; token: string } {
+    const geography = process.env.HCP_GEOGRAPHY || 'us';
+    const addresses = HCP_ADDRESSES.get(geography);
+    if (!addresses) {
+        throw new Error(`HCP_GEOGRAPHY is ${JSON.stringify(truncateForLog(geography))}. Valid values: ${[...HCP_ADDRESSES.keys()].join(', ')}.`);
+    }
+    return addresses;
+}
+
 /** Gets an HCP access token in the same way as Packer does. */
-async function signIn(identity: HcpIdentity): Promise<string> {
+async function signIn(identity: HcpIdentity, addresses: { api: string; token: string }): Promise<string> {
     let answer: { access_token?: string };
     if ('provider' in identity) {
-        answer = await request('POST', `${HCP_API}/2019-12-10/${identity.provider}/exchange-token`, {}, { jwt_token: await requestToken(identity.serviceName) });
+        answer = await request('POST', `${addresses.api}/2019-12-10/${identity.provider}/exchange-token`, {}, { jwt_token: await requestToken(identity.serviceName) });
     } else {
         const key = Buffer.from(`${encodeURIComponent(identity.clientId)}:${encodeURIComponent(identity.clientSecret)}`).toString('base64');
         tasks.setSecret(key);
-        answer = await request('POST', HCP_TOKEN_URL, { Authorization: `Basic ${key}` },
+        answer = await request('POST', addresses.token, { Authorization: `Basic ${key}` },
             new URLSearchParams({ grant_type: 'client_credentials', audience: HCP_AUDIENCE }));
     }
     if (!answer.access_token) throw new Error('HCP answered the sign-in without an access token.');
@@ -50,8 +66,8 @@ async function signIn(identity: HcpIdentity): Promise<string> {
 }
 
 /** A service principal belongs to one organization. Packer finds it in the same way. */
-async function findOrganization(headers: Record<string, string>): Promise<string> {
-    const { organizations = [] } = await request<{ organizations?: { id: string }[] }>('GET', `${HCP_API}/resource-manager/2019-12-10/organizations`, headers);
+async function findOrganization(api: string, headers: Record<string, string>): Promise<string> {
+    const { organizations = [] } = await request<{ organizations?: { id: string }[] }>('GET', `${api}/resource-manager/2019-12-10/organizations`, headers);
     if (organizations.length !== 1) {
         throw new Error(`Expected the HCP service principal to belong to one organization, but HCP listed ${organizations.length}.`);
     }
