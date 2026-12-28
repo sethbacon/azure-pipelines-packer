@@ -728,8 +728,10 @@ const OLD_CACHE_RECORD_PATTERN = /^packer(\.exe)?\.(sha256|trust\.json)(\..+\.tm
  * any other file an archive brought along would be run unchecked (#623).
  */
 function removeOtherFiles(folder: string): string[] {
+    const executable = packerToolName + getExecutableExtension();
     const others = fs.readdirSync(folder)
-        .filter(name => name !== packerToolName + getExecutableExtension() && !LICENCE_FILE_PATTERN.test(name));
+        // Windows also finds the executable under a name like Packer.exe.
+        .filter(name => (isWindows ? name.toLowerCase() : name) !== executable && !LICENCE_FILE_PATTERN.test(name));
     for (const name of others) {
         fs.rmSync(path.join(folder, name), { recursive: true, force: true });
     }

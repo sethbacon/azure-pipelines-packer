@@ -98,10 +98,12 @@ describe('contents of the cached Packer folder (#623, #624)', () => {
     const cached = () => fs.readdirSync(folder).sort();
 
     it('caches only the executable and the licence', async () => {
-        Object.assign(archive, { git: 'a planted program', 'plugins/packer-plugin-x': 'a planted plugin' });
+        // On Windows a mirror may write the name in another case, and Packer is still found.
+        const shipped = process.platform === 'win32' ? 'Packer.exe' : EXE;
+        archive = { [shipped]: PACKER, 'LICENSE.txt': 'licence', git: 'a planted program', 'plugins/packer-plugin-x': 'a planted plugin' };
         const packerPath = await downloadPacker('1.12.0');
-        assert.strictEqual(packerPath, path.join(folder, EXE));
-        assert.deepStrictEqual(cached(), ['LICENSE.txt', EXE]);
+        assert.strictEqual(packerPath, path.join(folder, shipped));
+        assert.deepStrictEqual(cached(), ['LICENSE.txt', shipped]);
         assert.deepStrictEqual(readCacheTrust(packerPath), { sha256: sha256(PACKER), signed: true, sources: ['hashicorp'] });
         await downloadPacker('1.12.0');
         assert.strictEqual(downloads, 1, 'the record must be found again on the next use');
