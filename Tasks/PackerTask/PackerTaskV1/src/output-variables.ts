@@ -99,12 +99,51 @@ function digestOf(content: Buffer): string {
     return crypto.createHash('sha256').update(content).digest('hex');
 }
 
+interface ManifestBuild { name?: unknown; artifact_id?: unknown }
+
+/** Build names that can be part of a variable name. A legacy JSON template can use any text. */
+const BUILD_NAME_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * Publishes `artifactId_<build name>` for each build, because builds run in parallel and the
+ * manifest lists them as they finish: with several, the last one can be another on every run.
+ *
+ * Azure DevOps ignores case in variable names, so names that differ only in case are one
+ * here. A name with several ids gets none, because nothing says which one is meant: two
+ * `build` blocks that use the same source, for example.
+ */
+function setArtifactIdPerBuild(builds: ManifestBuild[], manifestPath: string): void {
+    const byName = new Map<string, { name: string; ids: Set<unknown> }>();
+    for (const { name, artifact_id } of builds.filter(build => typeof build?.name === 'string')) {
+        const key = String(name).toLowerCase();
+        const entry = byName.get(key) ?? { name: String(name), ids: new Set() };
+        entry.ids.add(artifact_id);
+        byName.set(key, entry);
+    }
+    const skipped: string[] = [];
+    for (const { name, ids } of byName.values()) {
+        const [id] = ids;
+        const usable = ids.size === 1 && BUILD_NAME_PATTERN.test(name) && (typeof id === 'string' || typeof id === 'number') && isSafeArtifactId(String(id));
+        if (usable) {
+            tasks.setVariable(`artifactId_${name}`, String(id), false, true);
+        } else {
+            skipped.push(name);
+        }
+    }
+    if (byName.size < 2) return;
+    const list = (names: string[]) => names.map(name => JSON.stringify(name.slice(0, 100))).join(', ');
+    tasks.warning(`This run recorded ${byName.size} builds. The output variable artifactId is the id of the one that finished last, which can be another one on the next run. Use artifactId_<build name> instead.`);
+    if (skipped.length > 0) {
+        tasks.warning(`No artifactId_<build name> for: ${list(skipped)}. The name or the id contains characters that are not allowed, or the name has several ids. The ids are in ${manifestPath}.`);
+    }
+}
+
 /**
  * The builds this run recorded. Packer APPENDS to an existing manifest and stamps
  * each entry with `packer_run_uuid`, naming the newest run in `last_run_uuid`. A
  * manifest without those fields cannot be narrowed, so all entries are kept.
  */
-function buildsOfLastRun(manifest: { builds?: unknown; last_run_uuid?: unknown }): Array<{ artifact_id?: unknown }> {
+function buildsOfLastRun(manifest: { builds?: unknown; last_run_uuid?: unknown }): ManifestBuild[] {
     if (!Array.isArray(manifest.builds)) return [];
     const runId = manifest.last_run_uuid;
     if (typeof runId !== 'string' || !runId) return manifest.builds;
@@ -113,8 +152,8 @@ function buildsOfLastRun(manifest: { builds?: unknown; last_run_uuid?: unknown }
 
 /**
  * If a `manifestFile` input is set, reads the Packer `manifest` post-processor
- * output and exposes the last build's artifact id and the manifest path as
- * pipeline output variables. No-op when the manifest is absent or unparseable, or
+ * output and exposes the last build's artifact id, that of each build by name, and
+ * the manifest path as pipeline output variables. No-op when the manifest is absent or unparseable, or
  * unchanged since `before`, i.e. not written by this build (#572).
  */
 export function setBuildOutputs(workingDirectory: string, before: ManifestState): void {
@@ -167,6 +206,7 @@ export function setBuildOutputs(workingDirectory: string, before: ManifestState)
             } else if (artifactId !== undefined) {
                 tasks.debug(`Manifest artifact_id is not a string or number (${typeof artifactId}); skipping artifactId output variable.`);
             }
+            setArtifactIdPerBuild(builds, resolved);
         }
     } catch (err) {
         // Explicitly configured by the user -- a parse failure means the

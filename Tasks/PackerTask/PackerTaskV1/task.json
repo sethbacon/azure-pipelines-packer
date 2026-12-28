@@ -568,7 +568,7 @@
       "defaultValue": "",
       "required": false,
       "visibleRule": "command = build",
-      "helpMarkDown": "Optional. Path to the manifest post-processor output. When set, the last build's artifact id is exposed as the 'artifactId' output variable."
+      "helpMarkDown": "Optional. Path to the manifest post-processor output. When set, the artifact id is exposed as the 'artifactId' output variable. If the template builds several images, use 'artifactId_<build name>', for example 'artifactId_ubuntu'."
     },
     {
       "name": "fmtCheck",
@@ -720,6 +720,7 @@
     "settableVariables": {
       "allowed": [
         "artifactId",
+        "artifactId_*",
         "manifestFilePath",
         "fixFilePath",
         "hcpPackerBucketName",
@@ -736,7 +737,7 @@
   "outputVariables": [
     {
       "name": "artifactId",
-      "description": "The last build's artifact id, parsed from the manifest post-processor output (when manifestFile is set)."
+      "description": "The artifact id, parsed from the manifest post-processor output (when manifestFile is set). With several builds it is the one that finished last. artifactId_<build name> is set for each build."
     },
     {
       "name": "manifestFilePath",

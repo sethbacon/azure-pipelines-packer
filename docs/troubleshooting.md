@@ -116,6 +116,8 @@ It is also left empty, with a warning, when the manifest was not written by this
 
 It is empty, with a warning, when the id contains anything other than letters, digits and `. _ : / , @ + -`, or starts with a character other than a letter, digit or `/`. The template writes this value, and `$(artifactId)` is pasted into later scripts as text, so spaces, quotes and other shell characters could add arguments or run commands. Ids from the usual cloud builders fit. Two that may not are a vSphere VM name with spaces, because the vSphere builders use the VM name as the id, and an Azure resource group with parentheses in its name. Rename them, or read the value from the file at `$(<step name>.manifestFilePath)` with a JSON parser.
 
+`artifactId_<build name>` follows the same rules. It is also not set when the build name contains anything other than letters, digits, `_` and `-`, or when one name has several ids. If the template builds several images, a warning lists the names without a variable.
+
 ## `fmt` fails the build
 
 `fmt` defaults to check mode (`-check -diff`). A non-zero exit means files are not canonically formatted — run `packer fmt` locally, or set `fmtWrite: true` to reformat in place. With `fmtWrite: true` the task shows the differences and writes them, and does not fail because of them, whatever `fmtCheck` says.
