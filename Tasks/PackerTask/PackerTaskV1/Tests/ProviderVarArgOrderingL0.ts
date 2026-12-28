@@ -53,6 +53,7 @@ describe('provider-contributed -var args precede the template path', function ()
             arg: (a: string) => { argv.push(a); return fakeTool; },
             line: (l: string) => { argv.push(l); return fakeTool; },
             argIf: () => fakeTool,
+            on: () => fakeTool,
             // The command never actually runs: returning 0 lets each public
             // method complete so the FULL argv it would have passed is captured.
             execAsync: async () => 0,

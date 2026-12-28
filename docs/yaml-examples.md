@@ -408,10 +408,56 @@ build {
 }
 ```
 
-- **Packer 1.9.1 or later is required**, because older versions ignore `HCP_PROJECT_ID`.
+- **Packer 1.9.3 or later is required** for a service principal that belongs to one project. For one that belongs to the organization, 1.9.1 is enough; older versions ignore `HCP_PROJECT_ID`.
 - `hcpProjectId` selects another project for one step, if the service principal has access to it.
 - `build`, `validate`, `inspect`, `console` and `custom` get the credentials. `inspect` and `console` use them when the template reads from the registry, for example with the `hcp-packer-artifact` data source, but Packer does not report a failed sign-in for these two. `validate` uses them only with `-evaluate-datasources` in `commandOptions`.
 - The task passes the connection to Packer as `HCP_CLIENT_ID`, `HCP_CLIENT_SECRET` and `HCP_PROJECT_ID`, and removes them after the command. Without a connection it leaves these variables alone, so a pipeline that maps them with `env` on the step still works. When you map them yourself, always set `HCP_PROJECT_ID`: it is mandatory if the service principal belongs to one project, and otherwise Packer uses the oldest project it can see. Do not use the `environmentVariables` input, which is not meant for secrets.
+
+#### Use the HCP Packer version in later steps
+
+`build` reads what Packer reports about the registry and sets three output variables. Give the step a `name:` to read them:
+
+| Variable | Value |
+| --- | --- |
+| `hcpPackerBucketName` | The bucket the build pushed metadata to |
+| `hcpPackerVersionId` | The ID of the version in that bucket |
+| `hcpPackerFingerprint` | The fingerprint of that version. It is also set when the build fails |
+
+```yaml
+- task: PipelinePacker@1
+  name: imageBuild
+  inputs:
+    command: 'build'
+    provider: 'aws'
+    environmentServiceNameAWS: 'my-aws-service-connection'
+    environmentServiceNameHCP: 'my-hcp-service-connection'
+    templatePath: './images/ubuntu'
+
+- script: echo "Pushed version $(imageBuild.hcpPackerVersionId) to $(imageBuild.hcpPackerBucketName)"
+```
+
+They are read from another job or stage [in the same way as `artifactId`](#chaining-a-built-image-into-terraform). When a template builds several sources and some fail, all three are set as long as one source finished.
+
+#### Rerun a failed build into the same HCP Packer version
+
+A template with several sources can fail halfway, for example when one cloud has an outage. Packer gives every run a new fingerprint, so a rerun normally starts a new version and builds everything again. Set the fingerprint yourself, and the rerun continues the version it started: Packer skips the sources that are already done and builds only the rest.
+
+```yaml
+- task: PipelinePacker@1
+  inputs:
+    command: 'build'
+    provider: 'aws'
+    environmentServiceNameAWS: 'my-aws-service-connection'
+    environmentServiceNameHCP: 'my-hcp-service-connection'
+    templatePath: './images/ubuntu'
+    environmentVariables: |
+      HCP_PACKER_BUILD_FINGERPRINT=ado-$(Build.BuildId)
+```
+
+`$(Build.BuildId)` stays the same when you select **Rerun failed jobs**, and is different for every new run.
+
+- **A completed version cannot be built again.** If a later step in the same job fails, a rerun starts the job from the beginning, and Packer stops because the version is complete. Put steps that can fail after the build in another job.
+- **Use each fingerprint once per bucket.** If one run builds two templates into the same bucket, add something to tell them apart, such as `ado-$(Build.BuildId)-arm64`.
 
 ### plugins
 

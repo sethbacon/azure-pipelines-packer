@@ -58,8 +58,10 @@ Confirm the **provider** input matches the service connection you supplied and t
 
 - **The build stops before any image is built.** When the template has an `hcp_packer_registry` block, Packer signs in to HCP first and stops if it cannot. Check that `environmentServiceNameHCP` is set, that the service principal key has not been deleted, and that the principal has the Contributor role on the project.
 - **"is not a valid HCP project ID"** means the connection or `hcpProjectId` holds the project's name. Use its ID, which is a UUID.
-- **Metadata is in another project.** Packer older than 1.9.1 ignores the project ID. Install 1.9.1 or later.
+- **Metadata is in another project.** Packer older than 1.9.1 ignores the project ID, and a service principal that belongs to one project needs 1.9.3. Install 1.9.3 or later.
 - **"Cleared the inherited environment variable 'HCP_…'"** means the agent sets an HCP variable that would redirect the credentials of the connection or replace them. Remove it from the agent.
+- **"The version associated to the fingerprint … is complete"** means `HCP_PACKER_BUILD_FINGERPRINT` has a value that an earlier build of the bucket finished with. [Use a new value for every run](yaml-examples.md#rerun-a-failed-build-into-the-same-hcp-packer-version).
+- **`hcpPackerVersionId` is empty.** Packer reports the bucket and the version only for a source that finished. When every source failed, only `hcpPackerFingerprint` is set. All three are empty when the template has no `hcp_packer_registry` block, when `HCP_PACKER_REGISTRY` is `off`, and with `-machine-readable` in `commandOptions`.
 
 ## Azure / OCI / vSphere: credentials seem to be ignored
 

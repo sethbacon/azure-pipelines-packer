@@ -10,6 +10,7 @@ import { getSecureVarFileArgs } from './secure-file-loader';
 import { assertPluginSource, assertPluginVersion, assertPositional } from './positional-arguments';
 import { isJsonTemplate, replaceFile } from './fix-output';
 import { applyHcpRegistryCredentials } from './hcp-registry-credentials';
+import { HcpBuildOutput } from './hcp-build-output';
 import { EnvironmentVariableHelper, generateIdToken, getBoolInputDefaultTrue, readSecretInput, readUrlInput } from '@4cloudguru/pipeline-task-ado';
 import tasks = require('azure-pipelines-task-lib/task');
 import path = require('path');
@@ -579,8 +580,11 @@ export abstract class BasePackerCommandHandler {
         //
         // #572: the same file may predate this build, so note what is there first.
         const manifestBefore = captureManifestState(this.getWorkingDirectory());
+        const hcpOutput = new HcpBuildOutput();
+        tool.on('stdout', (data: string | Buffer) => hcpOutput.write(data));
         const code = await tool.execAsync(<IExecOptions>{ cwd: command.workingDirectory, ignoreReturnCode: true });
         setBuildOutputs(this.getWorkingDirectory(), manifestBefore);
+        hcpOutput.publish();
         if (code !== 0) {
             throw new Error(`packer build failed with exit code ${code}.`);
         }
