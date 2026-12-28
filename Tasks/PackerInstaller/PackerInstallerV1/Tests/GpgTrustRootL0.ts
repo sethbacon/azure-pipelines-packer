@@ -68,4 +68,9 @@ describe('embedded HashiCorp key verifies releases from every self-signature gen
             await assert.rejects(verifyGpgSignature(altered, signatureUrl, true), /GPG signature verification failed/);
         });
     }
+
+    it('rejects an empty signature file, and names it, when no signature is required', async () => {
+        client.fetchBufferAllow404 = async () => new Uint8Array();
+        await assert.rejects(verifyGpgSignature('sums', 'https://releases.example.com/SHA256SUMS.sig'), /releases\.example\.com\/SHA256SUMS\.sig could not be read as a signature/);
+    });
 });

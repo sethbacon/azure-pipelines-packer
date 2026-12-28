@@ -65,6 +65,8 @@ jobs:
         run: node scripts/test-bump-minor-versions.js
       - name: Self-test smoke-compiled-task.js
         run: node scripts/test-smoke-compiled-task.js
+      - name: Self-test check-per-file-coverage.js
+        run: node scripts/test-check-per-file-coverage.js
       # NO `Self-test check-proxy-parity.js` STEP HERE ANY MORE, and the absence
       # is deliberate rather than an omission. That gate has been wrong twice --
       # once reporting no call sites for a task that makes them, once
