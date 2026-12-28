@@ -40,11 +40,12 @@ const OCI_COMPETING_CREDENTIAL_ENV = [
  * A path that never exists (#333). packer-plugin-oracle's own
  * `ComposingConfigurationProvider` tries providers in order and uses the
  * first that returns no error PER FIELD (verified against upstream
- * oci-go-sdk's `common/configuration.go`) -- the explicit values this
- * handler injects always occupy provider index 0, so as long as they're all
- * non-empty (guaranteed by requireIdentityField/requireSecretField below), a
- * `~/.oci/config` on the agent is never actually consulted for any field
- * this handler supplies. But when `access_cfg_file` is left unset (the
+ * oci-go-sdk's `common/configuration.go`) -- the values the template sets
+ * occupy provider index 0, so a `~/.oci/config` on the agent is not consulted
+ * for a field the template takes from this handler (requireIdentityField and
+ * requireSecretField below keep those non-empty). A field the template leaves
+ * empty IS taken from that file, which is why the branch checks that the
+ * template uses the key (#391). And when `access_cfg_file` is left unset (the
  * default -- this handler injects no value for it today), the plugin's
  * `Prepare()` still calls `getDefaultOCISettingsPath()` and, if that file
  * exists, always attempts to read and parse it as a SECOND provider before
@@ -61,8 +62,8 @@ const OCI_COMPETING_CREDENTIAL_ENV = [
  * the pin is a no-op and the agent's ~/.oci/config IS read as a second
  * provider. It cannot be promoted to `-var` the way the WIF branch does:
  * that would hard-fail every existing OCI pipeline. Templates that do
- * declare the variable get the defense; the rest keep the field-level
- * guards, which are what actually prevent substitution today.
+ * declare the variable get the defense; for the rest, the check that the
+ * template declares oci_key_file is what prevents a substitution.
  *
  * The name is random and under the agent's own temp directory: with a fixed name in a
  * shared /tmp, another local account could create the file (#577).
@@ -295,19 +296,17 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
         const region = requireIdentityField(serviceName, "region", { source: 'data', pattern: REGION_PATTERN, description: 'region identifier' });
         const fingerprint = requireIdentityField(serviceName, "fingerprint", { source: 'data', pattern: FINGERPRINT_PATTERN, description: 'key fingerprint' });
 
+        // The plugin fills every field the template leaves empty from ~/.oci/config, so a
+        // template that ignores the oci_* variables builds as whoever that file names
+        // (#391). The key is the field to check: with the service connection's key in
+        // place, an identity from the file does not match it and Oracle refuses the
+        // request, so a template may still set the other fields itself. After the field
+        // reads, because this runs `packer inspect`.
+        await this.assertTemplateDeclaresVariable('oci_key_file', 'API signing key');
+
         neutralizeEnvironmentVariables(
             [...OCI_COMPETING_CREDENTIAL_ENV, ...OCI_WIF_VAR_ENV, ...OCI_AUTH_MODE_VAR_ENV, OCI_PASS_PHRASE_ENV],
             "OCI API key");
-        // @credential-exempt: the OCI API-key branch cannot be pre-flighted the way
-        // Azure is (#332), because there is no single variable whose absence proves
-        // the credential was dropped -- a template may legitimately wire some oci_*
-        // values and pin others in the source block. The consequence also differs:
-        // the field guards above keep every injected value non-empty, so the raw
-        // configuration provider occupies index 0 and answers before the file
-        // provider, making a dropped PKR_VAR_ a loss of defense-in-depth rather than
-        // a live substitution. The residual -- an ambient ~/.oci/config being read as
-        // a second provider when the template declares none of these -- is already
-        // stated in the absentAccessCfgFile() comment above and in #391.
         EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_tenancy_ocid", tenancyOcid, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_user_ocid", userOcid, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("PKR_VAR_oci_region", region);

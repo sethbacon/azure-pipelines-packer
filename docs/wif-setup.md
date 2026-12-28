@@ -363,7 +363,7 @@ The Azure Service Principal (client secret) and AWS static-key paths remain supp
 
 ## Behaviour changes that can break an existing pipeline
 
-Three recent hardening changes fail a build that previously ran. Each is listed with what to do about it.
+Four recent hardening changes can fail a build that previously ran. Each is listed with what to do about it.
 
 ### A passthrough `environmentVariables` entry that names an identity now fails the task
 
@@ -382,6 +382,10 @@ Names that only *configure* an already-chosen identity (`AWS_REGION`, a non-sele
 ### The AWS role session name is derived per run
 
 See [Role session name](#role-session-name--per-run-by-default-and-pinning-it-in-the-trust-policy) above. Affects any IAM trust policy pinning `sts:RoleSessionName`.
+
+### An OCI template must use the service connection's key
+
+With an API-key connection, the task fails when the template does not declare `oci_key_file`. Such a template used to build with the agent's `~/.oci/config`, without a message, or fail when there was no such file. Declare the variable and set `key_file` from it, as in the [example](yaml-examples.md#build--oracle-cloud-oci). To keep using the agent's own configuration, set `provider` to `none`.
 
 ### Outbound calls now honour the agent's proxy configuration
 
