@@ -26,7 +26,8 @@ tr.registerMock('dns', {
 
 tr.registerMock('./http-client', {
     fetchJson: async (url: string) => { throw new Error('Unexpected fetchJson: ' + url); },
-    fetchText: async (_url: string) => { throw new Error('getaddrinfo ENOTFOUND releases.hashicorp.com'); }
+    // The agent is offline: the escalated re-verification cannot reach the source.
+    downloadToFile: async () => { throw new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND releases.hashicorp.com') }); }
 });
 
 tr.registerMock('undici', { ProxyAgent: class { } });
@@ -54,8 +55,6 @@ tr.registerMock('crypto', {
 
 tr.registerMock('azure-pipelines-tool-lib/tool', {
     findLocalTool: (_t: string, _v: string) => '/tmp/packer-cached',
-    // The agent is offline: the escalated re-verification cannot reach the source.
-    downloadTool: async () => { throw new Error('getaddrinfo ENOTFOUND releases.hashicorp.com'); },
     extractZip: async () => { throw new Error('must not extract: nothing was downloaded'); },
     cacheDir: async () => { throw new Error('must not re-cache on a cache hit'); },
     cleanVersion: (v: string) => v,

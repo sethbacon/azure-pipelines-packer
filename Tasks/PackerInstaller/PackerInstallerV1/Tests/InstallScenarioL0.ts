@@ -1,11 +1,15 @@
 import * as assert from 'assert';
+import * as http from 'http';
+import type { AddressInfo } from 'net';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
 import * as path from 'path';
 import type { Scenario } from './InstallScenario';
-import { VerificationFailure } from '@4cloudguru/pipeline-task-core';
-import { describeError, fetchFailure } from '../src/fetch-errors';
+import { HttpError, VerificationFailure } from '@4cloudguru/pipeline-task-core';
+import { describeError, fetchFailure, isSourceUnreachable, reworded } from '../src/fetch-errors';
+import { fetchText } from '../src/http-client';
+import { verifyGpgSignature } from '../src/gpg-verifier';
 
-/** #579 and #580 item 4: where the installer may fetch from, when it re-verifies, what it prints. */
+/** #579, #580 item 4 and #334: where the installer may fetch from, when it re-verifies, what it prints. */
 
 const PUBLIC = '93.184.216.34';
 const REGISTRY = { downloadSource: 'registry', registryUrl: 'https://registry.example.com', registryMirrorName: 'packer' };
@@ -15,6 +19,9 @@ const INJECTED = '1.12.0\n##vso[task.setvariable variable=injected]yes';
 /** Checksum-only, from a source other than the one in use, so this job must verify again. */
 const WEAKER = { signed: false, sources: ['somewhere-else'] };
 const SIGNED = { signed: true, sources: [] };
+const REGISTRY_HIT = { inputs: { ...REGISTRY, registryAllowedHosts: 'storage.example.net' }, dns: { 'registry.example.com': PUBLIC }, cached: WEAKER };
+const LOGIN_PAGE = '<!DOCTYPE html><html><body>Sign in</body></html>';
+const status = (code: number) => ({ message: `Failed to fetch: HTTP ${code}`, retryable: code >= 500 || code === 429 });
 
 type Row = Scenario & {
     what: string;
@@ -97,6 +104,22 @@ const ROWS: Row[] = [
         what: 'forceOnlineReverification fails when the source is unreachable',
         inputs: { ...MIRROR, forceOnlineReverification: 'true' }, cached: SIGNED, offline: true, fails: 'CachedToolReverificationSourceUnreachable',
     },
+    // --- a source that answers, but with something that cannot be used, is not unreachable (#334) ---
+    { what: 'a cache hit fails when the signature file is a login page', inputs: {}, cached: WEAKER, signatureFile: LOGIN_PAGE, fails: 'could not be read as a signature' },
+    { what: 'a cache hit fails when the registry gives a malformed checksum', ...REGISTRY_HIT, ...STORAGE, sha256: 'not-a-checksum', fails: 'malformed sha256', never: 'DOWNLOADED:' },
+    { what: 'a cache hit fails when the registry gives no download URL', ...REGISTRY_HIT, fails: 'missing download_url', never: 'DOWNLOADED:' },
+    { what: 'a cache hit fails when the registry gives an http download URL', ...REGISTRY_HIT, downloadUrl: 'http://storage.example.net/packer.zip', fails: 'InsecureUrlRejected', never: 'DOWNLOADED:' },
+    { what: 'a cache hit fails when the registry sends the download to a host that is not allowed', ...REGISTRY_HIT, downloadUrl: 'https://other.example.net/packer.zip', fails: 'RegistryDownloadHostNotAllowed other.example.net', never: 'DOWNLOADED:' },
+    { what: 'a cache hit fails when the default source refuses the download', inputs: {}, cached: WEAKER, httpError: status(403), fails: 'HTTP 403' },
+    { what: 'a cache hit fails when the mirror no longer has the version', inputs: MIRROR, cached: WEAKER, httpError: status(404), fails: 'HTTP 404' },
+    { what: 'a cache hit fails when the registry refuses the request', ...REGISTRY_HIT, httpError: status(401), fails: 'HTTP 401' },
+    { what: 'a cache hit is used when the source has a server error', inputs: {}, cached: WEAKER, httpError: status(503), warns: 'HTTP 503' },
+    { what: 'a cache hit is used when the registry limits requests', ...REGISTRY_HIT, httpError: status(429), warns: 'HTTP 429' },
+    { what: 'a cache hit is used when the download host does not resolve', ...REGISTRY_HIT, inputs: REGISTRY, ...STORAGE, warns: 'getaddrinfo ENOTFOUND storage.example.net' },
+    {
+        what: 'requireOnlineReverification fails when the source has a server error',
+        inputs: { ...MIRROR, requireOnlineReverification: 'true' }, cached: WEAKER, httpError: status(503), fails: 'CachedToolReverificationSourceUnreachable',
+    },
     // --- the cause of a failed request ---
     { what: 'a failed default download names the cause', inputs: {}, offline: true, fails: 'fetch failed: connect refused (ECONNREFUSED)' },
     { what: 'a failed mirror download names the cause', inputs: MIRROR, offline: true, fails: 'fetch failed: connect refused (ECONNREFUSED)' },
@@ -154,5 +177,64 @@ describe('request errors (#580)', () => {
         assert.throws(() => fetchFailure('https://example.com/x')(failure), (e) => e === failure);
         assert.throws(() => fetchFailure('https://u:p4ss@example.com/x?sig=t0ken')(new Error('boom')), (e: Error) =>
             e.message.includes('example.com/x') && e.message.includes('boom') && !e.message.includes('p4ss') && !e.message.includes('t0ken'));
+    });
+});
+
+describe('which errors mean that the source is unreachable (#334)', function () {
+    this.timeout(30000);
+
+    async function withFetch<T>(fake: typeof fetch, run: () => Promise<T>): Promise<T> {
+        const original = globalThis.fetch;
+        globalThis.fetch = fake;
+        try { return await run(); } finally { globalThis.fetch = original; }
+    }
+    const failureOf = (run: Promise<unknown>) => run.then(() => assert.fail('expected a rejection'), (e: unknown) => e);
+
+    it('a real refused connection, and a real answer that breaks off, through the shared client', async () => {
+        const server = http.createServer((_req, res) => { res.writeHead(200, { 'content-length': '100' }); res.write('part', () => res.destroy()); });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        const real = globalThis.fetch;
+        const port = (server.address() as AddressInfo).port;
+        try {
+            for (const target of ['http://127.0.0.1:1/', `http://127.0.0.1:${port}/`]) {
+                const error = await withFetch(((_url: string, init: RequestInit) => real(target, init)) as typeof fetch,
+                    () => failureOf(fetchText('https://releases.example.com/x').catch(fetchFailure('https://releases.example.com/x'))));
+                assert.ok(isSourceUnreachable(error), `${target}: ${String(error)}`);
+            }
+        } finally {
+            server.close();
+        }
+    });
+
+    it('a server error does and a refusal does not, through the shared client', async () => {
+        for (const [code, expected] of [[503, true], [429, true], [404, false], [403, false], [302, false]] as const) {
+            const headers: Record<string, string> = code === 302 ? { location: 'https://login.example.net/' } : code === 429 ? { 'retry-after': '0' } : {};
+            const error = await withFetch((async () => new Response('', { status: code, headers })) as unknown as typeof fetch,
+                () => failureOf(fetchText('https://releases.example.com/x').catch(fetchFailure('https://releases.example.com/x'))));
+            assert.strictEqual(isSourceUnreachable(error), expected, `HTTP ${code}: ${String(error)}`);
+        }
+    });
+
+    it('a failed lookup does, also when the shared client re-threw it for a redirect', () => {
+        assert.ok(isSourceUnreachable(new HttpError('getaddrinfo EAI_AGAIN cdn.example.net', false)));
+    });
+
+    it('a mistake in the code, an invalid URL, a full disk and a non-error do not', () => {
+        for (const other of [new TypeError('x is not a function'), new TypeError('Invalid URL'), new Error('ENOSPC: no space left on device'), new VerificationFailure('bad'), 'fetch failed', undefined]) {
+            assert.strictEqual(isSourceUnreachable(other), false, String(other));
+        }
+    });
+
+    it('a new message keeps the answer', () => {
+        assert.ok(isSourceUnreachable(reworded(new TypeError('fetch failed'), 'Download failed')));
+        assert.ok(!isSourceUnreachable(reworded(new Error('HTTP 404'), 'Download failed: fetch failed')));
+    });
+
+    it('a signature file that is not a signature is a verification failure', async () => {
+        const page = '<!DOCTYPE html><html><body>Sign in</body></html>';
+        const error = await withFetch((async () => new Response(page)) as unknown as typeof fetch,
+            () => failureOf(verifyGpgSignature('sums', 'https://releases.example.com/SHA256SUMS.sig', false)));
+        assert.ok(error instanceof VerificationFailure, String(error));
+        assert.match(error.message, /SHA256SUMS\.sig could not be read as a signature/);
     });
 });

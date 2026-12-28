@@ -8,12 +8,11 @@ import crypto = require('crypto');
 import { randomUUID as uuidV4 } from 'crypto';
 import { fetchJson, fetchText, fetchTextAllow404, downloadToFile, DOWNLOAD_TIMEOUT_MS } from './http-client';
 import { verifyGpgSignature } from './gpg-verifier';
-import { describeError, fetchFailure } from './fetch-errors';
+import { describeError, fetchFailure, isSourceUnreachable, reworded } from './fetch-errors';
 import { parseAllowedHosts, assertEgressHostAllowed, isHostAllowed, EgressHostMessages } from '@4cloudguru/pipeline-task-core';
 import { validateUrlPathSegment, assertPlainUrlBase } from '@4cloudguru/pipeline-task-core';
 import {
     VerificationFailure,
-    isVerificationFailure,
     discardArtifactOnFailure,
     extractUrlTokenSecrets,
     extractUrlUserInfoSecrets,
@@ -72,12 +71,8 @@ class ChecksumMismatchError extends VerificationFailure {
  * not listed in it). A VerificationFailure: downgradable at the point a caller
  * explicitly catches THIS type and branches on requireChecksum (the mirror/registry
  * fresh-install paths do exactly that) -- but otherwise fail-closed like any other
- * VerificationFailure. That matters for the cache-hit re-verification path
- * (reverifyUnmarkedCacheEntry), which only ever runs with requireChecksum=true and
- * has no such catch: before this extended VerificationFailure, a reachable source
- * that withheld its checksum fell into the same lenient branch as a genuinely
- * UNREACHABLE source, silently keeping the stale cached binary instead of failing
- * closed (#334).
+ * VerificationFailure. The cache-hit re-verification path (reverifyUnmarkedCacheEntry)
+ * has no such catch, so there a withheld checksum fails the task (#334).
  */
 class ChecksumUnavailableError extends VerificationFailure {
     constructor(message: string) { super(message); this.name = 'ChecksumUnavailableError'; }
@@ -440,7 +435,7 @@ async function downloadZipFromHashiCorp(version: string): Promise<DownloadedZip>
         await downloadToFile(downloadUrl, zipPath, DOWNLOAD_TIMEOUT_MS, hostname =>
             assertEgressHostAllowed(hostname, hashiCorpHostAllowlist(hostname), HASHICORP_EGRESS_MESSAGES));
     } catch (exception) {
-        throw new Error(tasks.loc("PackerDownloadFailed", downloadUrl, describeError(exception)));
+        throw reworded(exception, tasks.loc("PackerDownloadFailed", downloadUrl, describeError(exception)));
     }
 
     const osPlatform = getPlatformString();
@@ -547,7 +542,7 @@ async function downloadZipFromRegistry(version: string, registryUrl: string, mir
             data.download_url,
             urlTokenSecrets,
         );
-        throw new Error(tasks.loc("PackerDownloadFailed", safeUrl, safeMsg));
+        throw reworded(exception, tasks.loc("PackerDownloadFailed", safeUrl, safeMsg));
     }
 
     const requireChecksum = getBoolInputDefaultTrue("requireChecksum");
@@ -604,7 +599,7 @@ async function downloadZipFromMirror(version: string, mirrorBaseUrl: string): Pr
         await downloadToFile(downloadUrl, zipPath, DOWNLOAD_TIMEOUT_MS, hostname =>
             assertEgressHostAllowed(hostname, allowedHosts, MIRROR_EGRESS_MESSAGES));
     } catch (exception) {
-        throw new Error(tasks.loc("PackerDownloadFailed", redactUrlUserInfo(downloadUrl), describeError(exception)));
+        throw reworded(exception, tasks.loc("PackerDownloadFailed", redactUrlUserInfo(downloadUrl), describeError(exception)));
     }
 
     const zipFileName = `packer_${version}_${osPlatform}_${arch}.zip`;
@@ -914,14 +909,14 @@ function sourceVerificationDisabled(downloadSource: string): boolean {
  * verification path a fresh install would use and require the cached executable to
  * byte-match the freshly verified one (#136):
  *
- *  - Source UNREACHABLE (network/DNS/TLS failure, timeout, 5xx, offline or air-gapped
- *    agent, version no longer published): degrade -- warn and keep the pre-existing
+ *  - Source UNREACHABLE (isSourceUnreachable: network/DNS/TLS failure, timeout, 5xx, 429,
+ *    offline or air-gapped agent): degrade -- warn and keep the pre-existing
  *    trust-the-cache behaviour, so offline cache reuse keeps working. An operator on a
  *    shared persistent agent can opt out of that degradation with
  *    requireOnlineReverification, and forceOnlineReverification never degrades.
- *  - Source REACHABLE but the material FAILS verification, or the reachable source
- *    WITHHOLDS material a require-flag makes mandatory: both surface as a typed
- *    VerificationFailure -- fail closed, never fall back to the cached copy.
+ *  - ANYTHING ELSE fails closed, never falling back to the cached copy: material that
+ *    fails verification or is withheld, an answer that cannot be used (a login page, a
+ *    malformed checksum, a version that is no longer published), a refused host (#334).
  *  - Cached binary differs from the freshly verified release: fail closed.
  *  - Match: record the hash so future cache hits verify offline.
  */
@@ -949,7 +944,7 @@ async function reverifyUnmarkedCacheEntry(
     try {
         ({ zipPath, signed } = await downloadVerifiedZip());
     } catch (error) {
-        if (isVerificationFailure(error)) {
+        if (!isSourceUnreachable(error)) {
             throw error;
         }
         // forceOnlineReverification says the local record is not enough, so falling back

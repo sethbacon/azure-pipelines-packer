@@ -40,7 +40,7 @@ import { VerificationFailure } from '@4cloudguru/pipeline-task-core';
  * - Any other fetch failure (5xx / network / timeout) is transient and always throws —
  *   even when `required` is false — so an attacker who can merely disrupt the .sig fetch
  *   cannot strip verification from a mirror that does publish signatures.
- * - If the signature is invalid, throws (hard fail).
+ * - If the signature is invalid, or the file is not a signature, throws (hard fail).
  */
 export async function verifyGpgSignature(sha256SumsContent: string, signatureUrl: string, required: boolean = false): Promise<boolean> {
     const signatureBytes = await fetchBufferAllow404(signatureUrl).catch(fetchFailure(signatureUrl));
@@ -58,6 +58,9 @@ export async function verifyGpgSignature(sha256SumsContent: string, signatureUrl
         message: new TextEncoder().encode(sha256SumsContent),
         signature: signatureBytes,
         armoredPublicKeys: [HASHICORP_GPG_PUBLIC_KEY],
+    }).catch((error: unknown) => {
+        // A file that is not a signature at all, such as a login page (#334).
+        throw new VerificationFailure(`GPG signature verification failed for SHA256SUMS: ${signatureUrl} could not be read as a signature: ${error instanceof Error ? error.message : String(error)}`);
     });
 
     if (!result.verified) {
