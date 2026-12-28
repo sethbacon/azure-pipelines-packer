@@ -367,7 +367,7 @@ Three recent hardening changes fail a build that previously ran. Each is listed 
 
 ### A passthrough `environmentVariables` entry that names an identity now fails the task
 
-`environmentVariables` is applied *before* the provider handler runs, so a passthrough `AWS_ACCESS_KEY_ID` (or `GOOGLE_APPLICATION_CREDENTIALS`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_SESSION_NAME`, `PKR_VAR_arm_client_secret`, `PKR_VAR_oci_*`, `PKR_VAR_vsphere_*`, `CLOUDSDK_AUTH_*`, `OCI_CLI_*`, …) used to survive into the provider SDK's credential chain and win against the service connection — silently defeating WIF on the path operators are told is the safer one. It **used to warn**; it now **fails**.
+`environmentVariables` is applied *before* the provider handler runs, so a passthrough `AWS_ACCESS_KEY_ID` (or its older name `AWS_ACCESS_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_SESSION_NAME`, `PKR_VAR_arm_client_secret`, `PKR_VAR_oci_*`, `PKR_VAR_vsphere_*`, `CLOUDSDK_AUTH_*`, `OCI_CLI_*`, …) used to survive into the provider SDK's credential chain and win against the service connection — silently defeating WIF on the path operators are told is the safer one. It **used to warn**; it now **fails**.
 
 Move the credential to a service connection. `environmentVariables` is for non-secret builder settings.
 
