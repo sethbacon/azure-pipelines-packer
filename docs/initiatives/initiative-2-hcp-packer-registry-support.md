@@ -1,10 +1,10 @@
 # Plan: Add HCP Packer Registry Support to PipelinePacker@1
 
-> **Status:** the static client ID/secret half of Phase 1 is built (`src/hcp-registry-credentials.ts`), with
-> two changes from this plan. The project ID is required instead of only warned about, and it is an
-> authentication field of the connection, like the AWS region. `HCP_PROJECT_ID` needs Packer **1.9.1**, so
-> that is the minimum version, not 1.7.6. Workload identity federation (the rest of Phase 1) and the output
-> variables (Phase 2) are still open, and need a test against a real HCP organization first.
+> **Status:** the static client ID/secret half of Phase 1 (`src/hcp-registry-credentials.ts`) and the output
+> variables of Phase 2 (`src/hcp-build-output.ts`) are built. Two things differ from this plan: the project ID
+> is required instead of only warned about, and it is an authentication field of the connection, like the AWS
+> region. `HCP_PROJECT_ID` needs Packer **1.9.1**, so that is the minimum version, not 1.7.6. Workload identity
+> federation, the rest of Phase 1, is still open.
 
 ## TL;DR
 Add optional, cross-cutting "HCP Packer registry" auth to `azure-pipelines-packer`'s

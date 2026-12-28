@@ -32,9 +32,11 @@ import './PrototypeSafeLookupClassL0';
 import './ProxyDispatcherL0';
 import './ProviderServiceInputL0';
 import './TaskInputOrderL0';
+import './TaskSettableVariablesL0';
 import './SecureVarFileGrammarL0';
 import './CommandInputsL0';
 import './HcpRegistryL0';
+import './HcpBuildOutputL0';
 
 describe('PackerTask Test Suite', function () {
 

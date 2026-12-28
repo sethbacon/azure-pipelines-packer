@@ -665,7 +665,10 @@
       "allowed": [
         "artifactId",
         "manifestFilePath",
-        "fixFilePath"
+        "fixFilePath",
+        "hcpPackerBucketName",
+        "hcpPackerVersionId",
+        "hcpPackerFingerprint"
       ]
     }
   },
@@ -686,6 +689,18 @@
     {
       "name": "fixFilePath",
       "description": "The path to the fixed template file (when the fix command writes to a file)."
+    },
+    {
+      "name": "hcpPackerBucketName",
+      "description": "The HCP Packer bucket that build pushed metadata to (when the template has an hcp_packer_registry block)."
+    },
+    {
+      "name": "hcpPackerVersionId",
+      "description": "The ID of the HCP Packer version that build pushed metadata to (when the template has an hcp_packer_registry block)."
+    },
+    {
+      "name": "hcpPackerFingerprint",
+      "description": "The fingerprint of that HCP Packer version. It is also set when the build fails."
     }
   ],
   "messages": {
