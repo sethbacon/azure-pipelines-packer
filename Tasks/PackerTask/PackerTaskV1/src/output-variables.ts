@@ -124,8 +124,9 @@ function setArtifactIdPerBuild(builds: ManifestBuild[], manifestPath: string): v
     for (const { name, ids } of byName.values()) {
         const [id] = ids;
         const usable = ids.size === 1 && BUILD_NAME_PATTERN.test(name) && (typeof id === 'string' || typeof id === 'number') && isSafeArtifactId(String(id));
-        if (usable) {
-            tasks.setVariable(`artifactId_${name}`, String(id), false, true);
+        const safeId = usable ? String(id) : null;
+        if (safeId) {
+            tasks.setVariable(`artifactId_${name}`, safeId, false, true);
         } else {
             skipped.push(name);
         }
