@@ -16,8 +16,8 @@ const path = require('path');
 
 const repoRoot = path.resolve(__dirname, '..');
 
-// Measured on 2026-12-27. Lowest values then: 93.75 lines, 87.5 functions and 60 branches
-// (PackerInstallerV1 index.js) overall; 93.75, 96.15 and 77.77 among SECURITY_FILES.
+// A little below the lowest values measured on 2026-12-27. Measure on Windows too before raising
+// one: files with a separate path per system reach less there.
 const FLOORS = { lines: 85, functions: 80, branches: 60 };
 const SECURITY_FLOORS = { lines: 90, functions: 95, branches: 75 };
 
