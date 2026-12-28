@@ -250,7 +250,7 @@ and `gcpServiceAccountEmail`.
 
 ### build — Oracle Cloud (OCI)
 
-The OCI connection fields are exposed to the template as `PKR_VAR_oci_*` variables. Declare matching variables in your template and wire them to the `oracle-oci` source.
+The OCI connection fields are exposed to the template as `PKR_VAR_oci_*` variables. Declare matching variables in your template and wire them to the `oracle-oci` source. With an API key, the task fails when the template does not declare `oci_key_file`, because the plugin would then sign in with the agent's own `~/.oci/config`. The other fields may be set in the template instead.
 
 ```yaml
 - task: PipelinePacker@1

@@ -334,6 +334,7 @@ describe('PackerTask Test Suite', function () {
     // into. Pinning the message so a refusal for an unrelated reason is not
     // mistaken for the declaration check firing.
     expectFailureContains('AzureWifUndeclaredVariableReject', ['does not declare', 'arm_client_jwt']);
+    expectFailureContains('OciUndeclaredKeyVariableReject', ['does not declare', 'oci_key_file', 'API signing key']);
     expectFailureContains('GcpWifProjectNumberInvalidReject', ["Input 'gcpProjectNumber'", 'not a valid']);
     expectFailureContains('GcpWifPoolIdInvalidReject', ["Input 'gcpWorkloadIdentityPoolId'", 'not a valid']);
     expectFailureContains('GcpWifProviderIdInvalidReject', ["Input 'gcpWorkloadIdentityProviderId'", 'not a valid']);

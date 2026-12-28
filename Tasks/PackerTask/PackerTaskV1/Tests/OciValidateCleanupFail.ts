@@ -29,6 +29,7 @@ const a: ma.TaskLibAnswers = {
     which: { packer: 'packer' },
     checkPath: { packer: true },
     exec: {
+        'packer inspect .': { code: 0, stdout: 'var.oci_key_file: ""\n' },
         'packer validate .': { code: 1, stdout: '', stderr: 'Error: template is invalid' }
     }
 };

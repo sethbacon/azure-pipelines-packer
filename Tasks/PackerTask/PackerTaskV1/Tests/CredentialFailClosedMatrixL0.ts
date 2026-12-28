@@ -134,8 +134,8 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
         // and an unstubbed exchange would make every OCI WIF row fail on a real
         // fetch rather than on the property under test.
         itg.exchangeOidcForUpst = async () => 'mock-upst-for-matrix';
-        // The Azure branches' declaration pre-flight SPAWNS `packer inspect`
-        // (#332). Stubbed for the same reason as the two above: this matrix drives
+        // The declaration pre-flight of the Azure and OCI API-key branches SPAWNS
+        // `packer inspect` (#332, #391). Stubbed for the same reason as the two above: this matrix drives
         // handlers in-process to test credential guards, and a real subprocess
         // makes every Azure row depend on whether packer is installed and how fast
         // it answers -- which is exactly how these rows started timing out on the
@@ -444,6 +444,19 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
         });
     }
 
+    // The OCI API-key branch runs the same probe (#391).
+    for (const site of ['privateKey', 'tenancy', 'user', 'region', 'fingerprint'] as const) {
+        it(`runs no template probe when oci.static.${site} is absent`, async () => {
+            await assert.rejects(() => run('oci', without('oci.static', 'data', site)));
+            assert.strictEqual(templateProbeCalls, 0, `a missing ${site} must fail before the template probe spawns a subprocess`);
+        });
+    }
+
+    it('probes the template before it injects anything: oci.static', async () => {
+        await run('oci', clone(COMPLETE['oci.static']));
+        assert.strictEqual(templateProbeCalls, 1);
+    });
+
     // --- #577 / #578 ---------------------------------------------------------
 
     const INVALID_WIF_INPUTS: Array<[handler: string, input: string]> = [
@@ -666,12 +679,10 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
     }
 
     // --- OCI access_cfg_file PIN (#333) --------------------------------------
-    // Defense in depth, not a fail-closed guard: packer-plugin-oracle's
-    // ComposingConfigurationProvider already never falls back to a config file
-    // for a field this handler supplies (verified against oci-go-sdk), but only
-    // as long as every required field stays non-empty. Pinning access_cfg_file
-    // removes the file read as a fallback path entirely, regardless of that
-    // invariant.
+    // Defense in depth, not a fail-closed guard: the plugin falls back to a config
+    // file for every field the template leaves empty. The declaration check on
+    // oci_key_file is what refuses that (#391). Pinning access_cfg_file removes the
+    // file read entirely, for templates that declare it.
 
     it('pins access_cfg_file to a path that cannot resolve to a real config file: oci.static.access_cfg_file', async () => {
         await run('oci', clone(COMPLETE['oci.static']));
