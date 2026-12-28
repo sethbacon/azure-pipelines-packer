@@ -15,6 +15,8 @@ export interface Scenario {
     checkpoint?: string;
     latest?: string;
     downloadUrl?: string;
+    /** The download is redirected to this host. */
+    redirect?: string;
     /** How a cached binary was verified; absent means nothing is cached. */
     cached?: { signed: boolean; sources: string[] };
     offline?: boolean;
@@ -69,7 +71,10 @@ tr.registerMock('./http-client', {
     fetchText: async (url: string) => { await request('TEXT', url, undefined); return SUMS; },
     fetchTextAllow404: async (url: string) => { await request('TEXT', url, undefined); return SUMS; },
     fetchBufferAllow404: async (url: string) => { await request('SIGNATURE', url, undefined); return Buffer.from(scenario.signatureFile!); },
-    downloadToFile: async (url: string, _to: string, _ms: number, authorize: Authorize) => request('DOWNLOADED', url, authorize),
+    downloadToFile: async (url: string, _to: string, _ms: number, authorize: Authorize) => {
+        await request('DOWNLOADED', url, authorize);
+        if (scenario.redirect) await request('DOWNLOADED', `https://${scenario.redirect}/packer.zip`, authorize);
+    },
 });
 if (scenario.signatureFile === undefined) {
     tr.registerMock('./gpg-verifier', {
@@ -88,6 +93,7 @@ tr.registerMock('fs', {
     writeFileSync: () => { },
     renameSync: () => { },
     unlinkSync: () => { },
+    promises: { unlink: async (p: string) => { console.log(`DELETED:${p}`); } },
 });
 tr.registerMock('azure-pipelines-tool-lib/tool', {
     findLocalTool: () => (scenario.cached ? '/tmp/packer-cached' : null),

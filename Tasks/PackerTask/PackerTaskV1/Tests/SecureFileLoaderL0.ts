@@ -1,6 +1,9 @@
 import * as assert from 'assert';
 import tasks = require('azure-pipelines-task-lib/task');
-import { getSecureVarFileArgs, ISecureFileLoader } from '../src/secure-file-loader';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { getSecureVarFileArgs, ISecureFileLoader, SecureFileLoader } from '../src/secure-file-loader';
 
 /**
  * Direct unit tests for the secureVarsFile -> -var-file path (#80). Uses the
@@ -43,5 +46,22 @@ describe('getSecureVarFileArgs — secure var-file resolution', function () {
             varFileArg: '-var-file=/tmp/agent/downloaded.pkrvars.hcl',
             secureFileId: 'secure-file-id-123'
         });
+    });
+});
+
+describe('SecureFileLoader', () => {
+    it('makes the downloaded file readable only by the user of the agent (#103)', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'secure-file-'));
+        const file = path.join(dir, 'secrets.pkrvars.hcl');
+        try {
+            // Only the library that downloads the file is replaced.
+            const loader = Object.assign(Object.create(SecureFileLoader.prototype), {
+                helpers: { downloadSecureFile: async () => { fs.writeFileSync(file, 'x', { mode: 0o644 }); return file; } },
+            }) as SecureFileLoader;
+            assert.strictEqual(await loader.downloadSecureFile('id'), file);
+            if (process.platform !== 'win32') assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+        } finally {
+            fs.rmSync(dir, { recursive: true });
+        }
     });
 });

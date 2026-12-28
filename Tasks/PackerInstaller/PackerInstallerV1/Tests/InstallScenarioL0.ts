@@ -53,6 +53,16 @@ const ROWS: Row[] = [
         inputs: { ...REGISTRY, registryAllowedHosts: 'storage.example.net' },
         dns: { 'registry.example.com': PUBLIC }, downloadUrl: 'https://registry.example.com/packer.zip', fails: 'RegistryDownloadHostNotAllowed registry.example.com', never: 'DOWNLOADED:',
     },
+    // --- the same for the other sources, and for a redirect ---
+    { what: 'a mirror on a private address is refused', inputs: { ...MIRROR, mirrorAllowedHosts: '' }, dns: { 'mirror.example.com': '10.0.0.5' }, fails: 'MirrorDownloadHostIsPrivate mirror.example.com', never: 'DOWNLOADED:' },
+    { what: 'a mirror may not redirect to an unlisted host', inputs: MIRROR, redirect: 'cdn.example.net', fails: 'MirrorDownloadHostNotAllowed cdn.example.net', never: 'DOWNLOADED:https://cdn' },
+    { what: 'the default source may not redirect to a private address', inputs: {}, redirect: '169.254.169.254', fails: 'HashiCorpDownloadHostIsPrivate 169.254.169.254', never: 'DOWNLOADED:https://169' },
+    // --- a download that fails verification ---
+    {
+        what: 'a download with the wrong checksum is deleted',
+        inputs: { ...REGISTRY, registryAllowedHosts: 'storage.example.net' }, dns: { 'registry.example.com': PUBLIC }, ...STORAGE, sha256: '0'.repeat(64),
+        fails: 'Sha256VerificationFailed', prints: 'DELETED:',
+    },
     // --- the default source behind a proxy ---
     {
         what: 'the default source works on an agent that cannot resolve public names',
@@ -212,11 +222,16 @@ describe('which errors mean that the source is unreachable (#334)', function () 
         await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
         const real = globalThis.fetch;
         const port = (server.address() as AddressInfo).port;
+        // A port that was just closed. fetch() never tries a low one such as 1: it blocks it itself.
+        const closed = http.createServer();
+        await new Promise<void>(resolve => closed.listen(0, '127.0.0.1', resolve));
+        const closedPort = (closed.address() as AddressInfo).port;
+        await new Promise(resolve => closed.close(resolve));
         try {
-            for (const target of ['http://127.0.0.1:1/', `http://127.0.0.1:${port}/`]) {
+            for (const [target, cause] of [[`http://127.0.0.1:${closedPort}/`, 'ECONNREFUSED'], [`http://127.0.0.1:${port}/`, '']]) {
                 const error = await withFetch(((_url: string, init: RequestInit) => real(target, init)) as typeof fetch,
                     () => failureOf(fetchText('https://releases.example.com/x').catch(fetchFailure('https://releases.example.com/x'))));
-                assert.ok(isSourceUnreachable(error), `${target}: ${String(error)}`);
+                assert.ok(isSourceUnreachable(error) && String(error).includes(cause), `${target}: ${String(error)}`);
             }
         } finally {
             server.close();
