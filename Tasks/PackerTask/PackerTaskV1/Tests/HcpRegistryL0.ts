@@ -1,5 +1,6 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
 import type { Scenario } from './CommandScenario';
@@ -103,11 +104,47 @@ describe('HCP Packer registry credentials (#584)', function () {
         });
     }
 
+    describe('with Workload Identity Federation', () => {
+        const PROVIDER = `iam/project/${PROJECT}/service-principal/ado/workload-identity-provider/azure-devops`;
+        const WIF = { ...HCP, environmentAuthSchemeHCP: 'WorkloadIdentityFederation', hcpWorkloadProviderResourceName: PROVIDER };
+        const NO_KEY = connection({ USERNAME: '', PASSWORD: '' });
+        let temp: string;
+        beforeEach(() => { temp = fs.mkdtempSync(path.join(os.tmpdir(), 'hcp-wif-')); });
+        afterEach(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+        it('Packer gets a credential file instead of a key, and it is deleted afterwards', async () => {
+            const inherited = { HCP_CLIENT_ID: 'inherited', HCP_CLIENT_SECRET: 'inherited', HCP_AUTH_URL: 'https://elsewhere.example' };
+            const env = { ...NO_KEY, ...inherited, AGENT_TEMPDIRECTORY: temp };
+            const tr = await run({ inputs: { command: 'build', ...WIF }, exec: 'packer build .', idToken: 'ado-id-token', env });
+            assert.ok(tr.succeeded, tr.stdout);
+            assertSeen(tr, 'AT_EXEC', { HCP_CLIENT_ID: undefined, HCP_CLIENT_SECRET: undefined, HCP_AUTH_URL: undefined, HCP_PROJECT_ID: PROJECT });
+            assert.ok(tr.stdout.includes(`AT_EXEC:HCP_CRED_FILE=${path.join(temp, 'hcp-credentials-')}`), tr.stdout);
+            assertSeen(tr, 'AT_EXIT', { HCP_CRED_FILE: undefined, HCP_PROJECT_ID: undefined });
+            assert.deepStrictEqual(fs.readdirSync(temp).filter(name => name.startsWith('hcp-')), []);
+            assert.ok(tr.stdout.includes('##vso[task.setsecret]ado-id-token'), 'the token must be masked');
+        });
+
+        const REFUSED_WIF: { what: string; inputs: Record<string, string>; error: string }[] = [
+            { what: 'no provider', inputs: { hcpWorkloadProviderResourceName: '' }, error: "Input 'hcpWorkloadProviderResourceName' is missing" },
+            { what: 'a provider name that is not a resource name', inputs: { hcpWorkloadProviderResourceName: 'azure-devops' }, error: 'is not a valid resource name' },
+            { what: 'a provider that leaves its path', inputs: { hcpWorkloadProviderResourceName: `${PROVIDER}/../x` }, error: 'is not a valid resource name' },
+            { what: 'an unknown scheme', inputs: { environmentAuthSchemeHCP: 'Token' }, error: "Unrecognized authorization scheme 'Token' for input 'environmentAuthSchemeHCP'" },
+        ];
+        for (const { what, inputs, error } of REFUSED_WIF) {
+            it(`refuses ${what} before a token is requested`, async () => {
+                const tr = await run({ inputs: { command: 'build', ...WIF, ...inputs }, exec: 'packer build .', idToken: 'ado-id-token', env: NO_KEY });
+                assert.ok(tr.failed, tr.stdout);
+                assert.ok(tr.errorIssues.join('\n').includes(error), tr.errorIssues.join('\n'));
+                assert.ok(!tr.stdout.includes('ado-id-token'), 'no token may be requested');
+            });
+        }
+    });
+
     it('are set before the provider, which may run `packer inspect` on the template', () => {
         const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'base-packer-command-handler.ts'), 'utf8').replace(/\r\n/g, '\n');
         const calls = source.match(/^.*\n.*await this\.handleProvider\(command\);$/gm) ?? [];
         assert.strictEqual(calls.length, 4);
-        for (const call of calls) assert.match(call, /^\s*applyHcpRegistryCredentials\(\);\n/);
+        for (const call of calls) assert.match(call, /^\s*await this\.hcpRegistry\.apply\(\);\n/);
     });
 
     it('the connection type and its fields are declared in the extension manifest', () => {
@@ -117,7 +154,9 @@ describe('HCP Packer registry credentials (#584)', function () {
         const contribution = read('..', '..', '..', 'azure-devops-extension.json').contributions
             .find((c: { properties: { name: string } }) => c.properties.name === type);
         assert.ok(contribution, `no contribution named ${type}`);
-        const fields = contribution.properties.authenticationSchemes[0].inputDescriptors as { id: string; isConfidential: boolean }[];
+        const fields = contribution.properties.authenticationSchemes[0].inputDescriptors as { id: string; isConfidential: boolean; validation: { isRequired: boolean } }[];
         assert.deepStrictEqual(fields.map(f => [f.id, f.isConfidential]), [['username', false], ['password', true], ['projectId', false]]);
+        // Workload identity federation has no client ID and secret to enter.
+        assert.deepStrictEqual(fields.filter(f => f.validation.isRequired).map(f => f.id), ['projectId']);
     });
 });

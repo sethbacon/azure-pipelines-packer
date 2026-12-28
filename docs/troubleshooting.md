@@ -62,6 +62,8 @@ Confirm the **provider** input matches the service connection you supplied and t
 - **"Cleared the inherited environment variable 'HCP_…'"** means the agent sets an HCP variable that would redirect the credentials of the connection or replace them. Remove it from the agent.
 - **"The version associated to the fingerprint … is complete"** means `HCP_PACKER_BUILD_FINGERPRINT` has a value that an earlier build of the bucket finished with. [Use a new value for every run](yaml-examples.md#rerun-a-failed-build-into-the-same-hcp-packer-version).
 - **`hcpPackerVersionId` is empty.** Packer reports the bucket and the version only for a source that finished. When every source failed, only `hcpPackerFingerprint` is set. All three are empty when the template has no `hcp_packer_registry` block, when `HCP_PACKER_REGISTRY` is `off`, and with `-machine-readable` in `commandOptions`.
+- **"requires both HCP_CLIENT_ID and HCP_CLIENT_SECRET"** with Workload Identity Federation means Packer is older than 1.14.2.
+- **"exchange token status code …"** means HCP refused the pipeline's token. Compare the issuer, the audience and the `--conditional-access` statement of the workload identity provider with [the setup guide](wif-setup.md#hcp-packer-registry). The names in the statement must match the organization, project and service connection exactly.
 
 ## Azure / OCI / vSphere: credentials seem to be ignored
 

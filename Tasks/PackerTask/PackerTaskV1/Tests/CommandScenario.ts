@@ -9,6 +9,8 @@ export interface Scenario {
     code?: number;
     stdout?: string;
     connectionToken?: string;
+    /** Token that Azure DevOps issues for a service connection. */
+    idToken?: string;
     /** Environment the task starts with. */
     env?: Record<string, string>;
     /** Variables to report as Packer sees them (`AT_EXEC`) and as the task leaves them (`AT_EXIT`). */
@@ -30,6 +32,12 @@ tr.setAnswers({
     checkPath: { packer: true },
     exec: scenario.exec ? { [scenario.exec]: { code: scenario.code ?? 0, stdout: scenario.stdout ?? '' } } : {},
 });
+if (scenario.idToken) {
+    // Loaded here, because it loads the task library, which must see the inputs set above.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const ado = require('@4cloudguru/pipeline-task-ado') as object;
+    tr.registerMock('@4cloudguru/pipeline-task-ado', { ...ado, generateIdToken: () => Promise.resolve(scenario.idToken) });
+}
 // The task clears the token afterwards, so look at the moment Packer is started.
 const write = process.stdout.write.bind(process.stdout);
 const report = (when: string) => {

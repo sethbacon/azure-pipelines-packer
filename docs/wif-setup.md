@@ -1,14 +1,14 @@
 # Workload Identity Federation Setup
 
-This guide covers the one-time cloud-side configuration needed to use Workload Identity Federation (WIF/OIDC) instead of long-lived static credentials with the **Pipeline Tasks for Packer** extension. WIF is supported for `azurerm`, `aws`, `gcp`, and `oci`. vSphere authenticates with a service-connection username/password and does not support WIF in this extension.
+This guide covers the one-time cloud-side configuration needed to use Workload Identity Federation (WIF/OIDC) instead of long-lived static credentials with the **Pipeline Tasks for Packer** extension. WIF is supported for `azurerm`, `aws`, `gcp`, and `oci`, and for the [HCP Packer registry](#hcp-packer-registry) next to any of them. vSphere authenticates with a service-connection username/password and does not support WIF in this extension.
 
 WIF eliminates storing a cloud secret in Azure DevOps. Instead, the pipeline requests a short-lived OIDC token from Azure DevOps (`generateIdToken()`, from `@4cloudguru/pipeline-task-ado`), and the target cloud exchanges that token for temporary credentials via its own federation mechanism.
 
 ## Security note: the token has ADO's default audience
 
-Every WIF provider (`azurerm`/`aws`/`gcp`/`oci`) reuses the same OIDC token requester, which asks Azure DevOps for a token using only the service-connection ID — it does **not** set a custom `audience`/`aud` parameter, so the minted JWT carries ADO's default audience (`api://AzureADTokenV2`) regardless of which cloud consumes it.
+Every WIF provider (`azurerm`/`aws`/`gcp`/`oci`, and HCP) reuses the same OIDC token requester, which asks Azure DevOps for a token using only the service-connection ID — it does **not** set a custom `audience`/`aud` parameter, so the minted JWT carries ADO's default audience (`api://AzureADTokenExchange`) regardless of which cloud consumes it.
 
-This means **the federation configuration on the cloud side is the actual security boundary**, not the token's audience. For every provider below, you must pin the trust condition to the exact **issuer** (`https://vstoken.dev.azure.com/<your-org-id>`), the exact **audience** (`api://AzureADTokenV2`), and the exact **subject** (`sub`, which encodes the specific service connection) — a loosely-scoped trust policy lets *any* service connection in your ADO organization impersonate the role/identity, not just the one you intend.
+This means **the federation configuration on the cloud side is the actual security boundary**, not the token's audience. For every provider below, you must pin the trust condition to the exact **issuer** (`https://vstoken.dev.azure.com/<your-org-id>`), the exact **audience** (`api://AzureADTokenExchange`), and the exact **subject** (`sub`, which encodes the specific service connection) — a loosely-scoped trust policy lets *any* service connection in your ADO organization impersonate the role/identity, not just the one you intend.
 
 ## Azure (`azurerm`)
 
@@ -58,7 +58,7 @@ These come from the published role definitions and cover a Linux managed-image b
 
 1. Create an IAM OIDC identity provider (**IAM → Identity providers → Add provider**) with:
    - **Provider URL:** `https://vstoken.dev.azure.com/<your-azure-devops-organization-id>` (the org GUID, not the name)
-   - **Audience:** `api://AzureADTokenV2`
+   - **Audience:** `api://AzureADTokenExchange`
 2. Create an IAM role with **Web identity** as the trusted entity, selecting the provider above, and attach the **minimum policies** your Packer builder needs (e.g. scoped EC2/AMI permissions, not `AdministratorAccess`).
 3. **Restrict the trust policy** to your specific service connection:
 
@@ -71,7 +71,7 @@ These come from the published role definitions and cover a Linux managed-image b
        "Action": "sts:AssumeRoleWithWebIdentity",
        "Condition": {
          "StringEquals": {
-           "vstoken.dev.azure.com/<ORG_ID>:aud": "api://AzureADTokenV2",
+           "vstoken.dev.azure.com/<ORG_ID>:aud": "api://AzureADTokenExchange",
            "vstoken.dev.azure.com/<ORG_ID>:sub": "sc://<ORG_NAME>/<PROJECT_NAME>/<SERVICE_CONNECTION_NAME>"
          }
        }
@@ -113,7 +113,7 @@ To keep a `sts:RoleSessionName` condition while still getting per-run attributio
 ```json
 "Condition": {
   "StringEquals": {
-    "vstoken.dev.azure.com/<ORG_ID>:aud": "api://AzureADTokenV2",
+    "vstoken.dev.azure.com/<ORG_ID>:aud": "api://AzureADTokenExchange",
     "vstoken.dev.azure.com/<ORG_ID>:sub": "sc://<ORG_NAME>/<PROJECT_NAME>/<SERVICE_CONNECTION_NAME>"
   },
   "StringLike": {
@@ -136,7 +136,7 @@ You cannot set `AWS_ROLE_SESSION_NAME` through the task's `environmentVariables`
    gcloud iam workload-identity-pools providers create-oidc "azure-devops-provider" \
        --project="<PROJECT_ID>" --location="global" --workload-identity-pool="azure-devops-pool" \
        --issuer-uri="https://vstoken.dev.azure.com/<ORG_ID>" \
-       --allowed-audiences="api://AzureADTokenV2" \
+       --allowed-audiences="api://AzureADTokenExchange" \
        --attribute-mapping="google.subject=assertion.sub,attribute.service_connection=assertion.sub" \
        --attribute-condition="attribute.service_connection == 'sc://<ORG_NAME>/<PROJECT_NAME>/<SERVICE_CONNECTION_NAME>'"
    ```
@@ -273,9 +273,59 @@ One case this does **not** catch: a template that declares the variable but neve
 
 Three files, all mode 0600 under the agent temp directory, all scrubbed and deleted when the command finishes: the ephemeral private key, the UPST, and the config file naming both. The key pair is generated per run and never leaves the agent except as a public key in the exchange request.
 
+## HCP Packer registry
+
+Packer can sign in to HCP with the pipeline's token instead of a client ID and secret. It needs **Packer 1.14.2 or later**.
+
+HCP accepts this only for a service principal that belongs to a **project**. The commands below use the [HCP CLI](https://developer.hashicorp.com/hcp/docs/cli); replace the names in angle brackets.
+
+1. Create the service principal in the project that holds the registry. An existing one works too:
+
+   ```bash
+   hcp iam service-principals create azure-devops --project=<HCP_PROJECT_ID>
+   ```
+
+2. Give it the Contributor role on the project, using the ID that the first command printed:
+
+   ```bash
+   hcp projects iam add-binding --project=<HCP_PROJECT_ID> --member=<PRINCIPAL_ID> --role=roles/contributor
+   ```
+
+3. Create a **Pipeline HCP for Packer** service connection in Azure DevOps. Enter the project ID, and leave the client ID and the client secret empty.
+
+4. Create the workload identity provider that trusts this one service connection:
+
+   ```bash
+   hcp iam workload-identity-providers create-oidc azure-devops \
+     --service-principal=iam/project/<HCP_PROJECT_ID>/service-principal/azure-devops \
+     --issuer=https://vstoken.dev.azure.com/<ORG_ID> \
+     --allowed-audience=api://AzureADTokenExchange \
+     --conditional-access='jwt_claims.sub == "sc://<ORG_NAME>/<PROJECT_NAME>/<SERVICE_CONNECTION_NAME>"'
+   ```
+
+   `<ORG_ID>` is the GUID of the Azure DevOps organization, not its name. **The `--conditional-access` statement is the security boundary.** Name the exact service connection: a looser statement lets other connections in your organization sign in as this service principal.
+
+5. Configure the task:
+
+   ```yaml
+   - task: PipelinePacker@1
+     inputs:
+       command: 'build'
+       provider: 'aws'
+       environmentServiceNameAWS: 'my-aws-service-connection'
+       environmentServiceNameHCP: 'my-hcp-service-connection'
+       environmentAuthSchemeHCP: 'WorkloadIdentityFederation'
+       hcpWorkloadProviderResourceName: 'iam/project/<HCP_PROJECT_ID>/service-principal/azure-devops/workload-identity-provider/azure-devops'
+       templatePath: './images/ubuntu'
+   ```
+
+The task writes two files that only the agent's user can read: the token, and a credential file that tells Packer how to exchange it. It passes the second one to Packer as `HCP_CRED_FILE` and deletes both after the command. Unlike the cloud providers, the token is renewed every two minutes while Packer runs, so a long build can still record its result in the registry.
+
 ## Long-running builds and WIF token lifetime
 
 The ADO OIDC ID token is **short-lived — minutes, not hours**. Azure DevOps chooses the exact lifetime and has shortened it before, so this extension does not encode a figure and neither does this guide; treat it as "expires during a long build" rather than as a number you can plan against.
+
+This section is about the cloud providers. For the [HCP Packer registry](#hcp-packer-registry) the task does renew the token.
 
 What this repo *can* state, because it is a property of the code rather than of ADO's issuing policy: **the token is fetched exactly once, at the start of the command, and is never refetched or refreshed for the life of the build.** `generateIdToken()` (`@4cloudguru/pipeline-task-ado`) has no expiry handling and no refresh path — it acquires the token, retries only transport failures, and returns. The token is then injected statically (as `PKR_VAR_arm_client_jwt` for Azure, or written to the file `AWS_WEB_IDENTITY_TOKEN_FILE` / the GCP `external_account` credential source points at). It is a client assertion, exchanged once by the cloud SDK for an access token or role session; that exchanged credential has its own, longer lifetime, and it is not refreshed from the ADO token either.
 
@@ -290,11 +340,11 @@ If your Packer templates build large or slow images (long provisioner scripts, b
 - **GCP**: the exchanged access token from `external_account` credentials is refreshed automatically by Google's client libraries as long as the underlying ADO OIDC token used to establish it is still valid — but since the ADO token is one-shot and non-refreshable here, the build is bounded by that token's lifetime plus the derived session length, exactly as above.
 - **OCI**: the build is bounded by the UPST's lifetime, which Oracle sets and this task does not configure. There is no equivalent of AWS's role session-duration dial to turn up. If a build reliably outlives it, use the **API key** scheme (`environmentAuthSchemeOCI: ServiceConnection`) for that pipeline instead — an API key does not expire, which is the whole tradeoff being made, and it is the reason this task keeps both schemes rather than replacing one with the other.
 
-There is currently no code path in this task that refetches the ADO OIDC token mid-build; the safest choice for long Azure builds today is Managed Identity or Service Principal rather than WIF.
+For the cloud providers there is currently no code path in this task that refetches the ADO OIDC token mid-build; the safest choice for long Azure builds today is Managed Identity or Service Principal rather than WIF.
 
 ## Prefer WIF over static keys
 
-For all four providers, prefer WIF over the static-credential alternative (AWS access keys, GCP service-account JSON keys, Azure Service Principal secrets, OCI API keys):
+For all four providers and for HCP, prefer WIF over the static-credential alternative (AWS access keys, GCP service-account JSON keys, Azure Service Principal secrets, OCI API keys, HCP client secrets):
 
 - No long-lived secret is stored in Azure DevOps.
 - Tokens are short-lived: the ADO OIDC token expires in minutes, the exchanged cloud credential within the hour — see [Long-running builds and WIF token lifetime](#long-running-builds-and-wif-token-lifetime) for what that means for a slow build.
