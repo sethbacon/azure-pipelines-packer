@@ -1,6 +1,7 @@
 // @shared-module: copied from azure-pipelines-terraform (Tasks/TerraformInstaller/TerraformInstallerV1/src/hashicorp-gpg-key.ts)
 // @shared-module-policy: This embedded HashiCorp release-signing key must match upstream.
-//   Apply key rotations to both copies. Enforced by scripts/check-shared-modules.js.
+//   Apply key rotations to both copies. The `replay / replay` check compares the two;
+//   scripts/check-shared-modules.js only requires this header.
 // @shared-module-status: IN-SYNC — key material is byte-identical with upstream (only the
 //   terraform-internal parity header, which references that repo's own task families, differs).
 /**

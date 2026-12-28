@@ -34,7 +34,12 @@ const packerToolName = "packer";
 const HASHICORP_RELEASES_HOST = 'releases.hashicorp.com';
 const isWindows = os.type().match(/^Win/);
 
-const DOWNLOAD_SOURCES: readonly string[] = ['hashicorp', 'registry', 'mirror'];
+const DOWNLOAD_SOURCES = ['hashicorp', 'registry', 'mirror'] as const;
+
+/** Every switch on this names all sources and has no default, so a new source does not compile until each has an answer for it. */
+type DownloadSource = typeof DOWNLOAD_SOURCES[number];
+
+const isDownloadSource = (value: string): value is DownloadSource => (DOWNLOAD_SOURCES as readonly string[]).includes(value);
 
 const SHA256_HEX_PATTERN = /^[a-fA-F0-9]{64}$/;
 
@@ -95,18 +100,6 @@ function maskOperatorUrlCredentials(url: string): void {
         tasks.setSecret(secret);
     }
 }
-
-/**
- * Reads a boolean input that must fail closed even if task.json's default is not
- * injected (e.g. headless/mock invocations).
- *
- * Now the shared `getBoolInputDefaultTrue` from @4cloudguru/pipeline-task-ado
- * rather than a local copy. The former local copy compared against the lowercase
- * literal `'true'`, so the capitalized form YAML produces for an unquoted
- * `requireChecksum: true` read as FALSE and silently disabled verification (#331).
- * The two tasks in this extension no longer "share no module" — both depend on
- * pipeline-task-ado — so the duplication that let this drift is gone with it.
- */
 
 /**
  * Reads registryMirrorName and validates it as a single URL path segment before
@@ -200,11 +193,11 @@ async function getValidatedRegistryUrl(): Promise<string> {
     return registryUrl;
 }
 
-/** As getRegistryUrl(): an https base with no query, fragment or credentials. */
+/** As getRegistryUrl(): an https base with no query, fragment, credentials or trailing slash. */
 function getValidatedMirrorBaseUrl(): string {
     const mirrorBaseUrl = readUrlInput("mirrorBaseUrl", true);
     maskOperatorUrlCredentials(mirrorBaseUrl);
-    return assertPlainUrlBase('mirrorBaseUrl', mirrorBaseUrl, 'reject');
+    return assertPlainUrlBase('mirrorBaseUrl', mirrorBaseUrl, 'reject').replace(/\/+$/, '');
 }
 
 /**
@@ -232,7 +225,7 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
     const downloadSource = tasks.getInput("downloadSource") || "hashicorp";
     // A pickList restricts only the UI. An unknown value used to mean 'hashicorp', so a
     // typo sent a pipeline meant for an internal mirror to the public hosts (#579).
-    if (!DOWNLOAD_SOURCES.includes(downloadSource)) {
+    if (!isDownloadSource(downloadSource)) {
         throw new Error(`Invalid downloadSource '${downloadSource}'. Valid values (lower case): ${DOWNLOAD_SOURCES.join(', ')}.`);
     }
     // Checked before the cache is consulted, as registryUrl is: on a cache hit, a URL that can
@@ -251,7 +244,8 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
                 assertEgressHostAllowed(hostname, registryHostAllowlist(hostname), REGISTRY_EGRESS_MESSAGES));
             break;
         }
-        default: // "hashicorp" and "mirror" both use the HashiCorp checkpoint for 'latest'
+        case "hashicorp":
+        case "mirror": // both use the HashiCorp checkpoint for 'latest'
             resolvedVersion = await resolveVersionFromHashiCorp(inputVersion);
     }
 
@@ -292,7 +286,7 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
                 tasks.setVariable('packerDownloadedFrom', `mirror:${redactUrlUserInfo(mirrorBaseUrl)}`);
                 break;
             }
-            default: { // "hashicorp"
+            case "hashicorp": {
                 ({ zipPath, verified, signed } = await downloadZipFromHashiCorp(version));
                 tasks.setVariable('packerDownloadedFrom', 'hashicorp');
             }
@@ -803,12 +797,12 @@ export function getCacheTrustSidecarPath(packerPath: string): string {
  * the raw inputs so that a cache hit still needs no network or DNS; only ever compared
  * with another value from this function. Stored on disk, so without URL credentials.
  */
-function getSourceId(downloadSource: string): string {
+function getSourceId(downloadSource: DownloadSource): string {
     const base = (input: string) => redactUrlUserInfo((tasks.getInput(input, false) || '').trim()).replace(/\/+$/, '');
     switch (downloadSource) {
         case "registry": return `registry:${base("registryUrl")}#${(tasks.getInput("registryMirrorName", false) || '').trim()}`;
         case "mirror": return `mirror:${base("mirrorBaseUrl")}`;
-        default: return 'hashicorp';
+        case "hashicorp": return 'hashicorp';
     }
 }
 
@@ -842,7 +836,7 @@ export function readCacheTrust(packerPath: string): CacheTrust | undefined {
  * only a job that does not require a signature and uses a source it was checked against.
  * An entry with no trust record is treated as checksum-only from an unknown source.
  */
-function cacheTrustSatisfiesThisJob(packerPath: string, downloadSource: string): boolean {
+function cacheTrustSatisfiesThisJob(packerPath: string, downloadSource: DownloadSource): boolean {
     const trust = readCacheTrust(packerPath);
     if (trust?.signed) return true;
     // The registry source has no signature step, so the toggle does not apply to it.
@@ -927,9 +921,14 @@ export async function verifyCachedBinaryHash(packerPath: string): Promise<boolea
         tasks.debug(`The cache-integrity hash at ${sidecarPath} is not a 64-character SHA256 digest (${recordedHash.length} character(s) recorded); treating the cache entry as unverifiable rather than tampered.`);
         return false;
     }
-    // A genuine mismatch (ChecksumMismatchError) always propagates -- that is real
-    // local tampering/corruption, distinct from merely being unable to check.
-    await verifySha256(packerPath, recordedHash);
+    // A genuine mismatch is always fatal -- that is real local tampering/corruption,
+    // distinct from merely being unable to check. It stays so until the folder is deleted.
+    try {
+        await verifySha256(packerPath, recordedHash);
+    } catch (error) {
+        if (!(error instanceof ChecksumMismatchError)) throw error;
+        throw new ChecksumMismatchError(tasks.loc("CachedToolChanged", path.dirname(packerPath), error.message));
+    }
     return true;
 }
 
@@ -939,11 +938,11 @@ export async function verifyCachedBinaryHash(packerPath: string): Promise<boolea
  * The default source always verifies the checksum, a mirror needs both toggles off, and a
  * registry has no signature step (#579).
  */
-function sourceVerificationDisabled(downloadSource: string): boolean {
+function sourceVerificationDisabled(downloadSource: DownloadSource): boolean {
     switch (downloadSource) {
         case "registry": return !getBoolInputDefaultTrue("requireChecksum");
         case "mirror": return !getBoolInputDefaultTrue("requireChecksum") && !getBoolInputDefaultTrue("requireGpgSignature");
-        default: return false;
+        case "hashicorp": return false;
     }
 }
 
@@ -1032,13 +1031,13 @@ async function reverifyUnmarkedCacheEntry(
  * Used only by the cache-hit re-verification path, which is skipped when
  * sourceVerificationDisabled() -- otherwise every strategy either verifies or throws.
  */
-async function downloadVerifiedZipForReverify(downloadSource: string, version: string): Promise<DownloadedZip> {
+async function downloadVerifiedZipForReverify(downloadSource: DownloadSource, version: string): Promise<DownloadedZip> {
     switch (downloadSource) {
         case "registry":
             return downloadZipFromRegistry(version, await getValidatedRegistryUrl(), getValidatedMirrorName());
         case "mirror":
             return downloadZipFromMirror(version, getValidatedMirrorBaseUrl());
-        default: // "hashicorp"
+        case "hashicorp":
             return downloadZipFromHashiCorp(version);
     }
 }

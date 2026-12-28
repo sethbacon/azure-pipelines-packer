@@ -1,6 +1,7 @@
 // @shared-module: copied from azure-pipelines-terraform (Tasks/TerraformInstaller/TerraformInstallerV1/src/gpg-verifier.ts)
 // @shared-module-policy: This is a copy of the sibling extension's SHA256SUMS.sig verifier.
-//   Apply verification-logic fixes to both copies. Enforced by scripts/check-shared-modules.js.
+//   Apply verification-logic fixes to both copies. Nothing compares the two:
+//   scripts/check-shared-modules.js only requires this header.
 // @shared-module-status: DIVERGED — the CRYPTOGRAPHIC decision now comes from
 //   @4cloudguru/pipeline-task-core/gpg (verifyDetached), so the multi-signature handling
 //   (#137) and the openpgp API surface live in ONE place instead of two copies; what stays

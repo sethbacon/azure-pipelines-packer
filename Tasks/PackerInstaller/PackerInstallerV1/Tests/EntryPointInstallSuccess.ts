@@ -1,5 +1,6 @@
 import ma = require('azure-pipelines-task-lib/mock-answer');
 import tmrm = require('azure-pipelines-task-lib/mock-run');
+import mtr = require('azure-pipelines-task-lib/mock-toolrunner');
 import path = require('path');
 
 // #189: every other scenario in this suite runs Tests/RunInstaller.js — a
@@ -35,6 +36,16 @@ tr.registerMock('azure-pipelines-tool-lib/tool', {
         console.log(`EntryPoint test: prependPath(${toolPath})`);
     }
 });
+
+// The mock Packer ignores its environment, so show what it was given.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- not part of the library's types
+const mockTool = (mtr as any).ToolRunner.prototype;
+const exec = mockTool.exec;
+mockTool.exec = function (options: { env?: NodeJS.ProcessEnv }) {
+    const kept = Object.entries(process.env).every(([name, value]) => options.env?.[name] === value);
+    console.log(`EntryPoint test: CHECKPOINT_DISABLE=${options.env?.CHECKPOINT_DISABLE} rest kept=${kept}`);
+    return exec.call(this, options);
+};
 
 process.env['PATH'] = path.join(path.sep + 'usr', 'bin');
 
