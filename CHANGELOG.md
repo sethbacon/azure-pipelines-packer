@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.7.2](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.7.1...v1.7.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **installer:** say that an earlier version of the task cached the entry ([#632](https://github.com/sethbacon/azure-pipelines-packer/issues/632)) ([24ada45](https://github.com/sethbacon/azure-pipelines-packer/commit/24ada45d3eb3616a33cd87daae1450935c122ceb))
+* **security:** cache only the Packer executable and its licence ([#628](https://github.com/sethbacon/azure-pipelines-packer/issues/628)) ([4c8be1c](https://github.com/sethbacon/azure-pipelines-packer/commit/4c8be1cc92bb087687a705397d05b142b6b51706))
+* **security:** clear and refuse the older AWS key names ([#626](https://github.com/sethbacon/azure-pipelines-packer/issues/626)) ([f4aaf0e](https://github.com/sethbacon/azure-pipelines-packer/commit/f4aaf0e634ad6a005777c7f24a1f6371eb92e8b7))
+* **security:** remove credential files when a build is cancelled on Windows ([#627](https://github.com/sethbacon/azure-pipelines-packer/issues/627)) ([f115578](https://github.com/sethbacon/azure-pipelines-packer/commit/f115578c0ad8bbf6dac809f68ec9822cacc5ca9e))
+* **security:** require an OCI template to declare the API key variable ([#630](https://github.com/sethbacon/azure-pipelines-packer/issues/630)) ([082ea8d](https://github.com/sethbacon/azure-pipelines-packer/commit/082ea8d5dcb3232c6f4801b470523bdf8e6ceca2))
+* **security:** stop Packer output from running agent commands ([#629](https://github.com/sethbacon/azure-pipelines-packer/issues/629)) ([3bd36fd](https://github.com/sethbacon/azure-pipelines-packer/commit/3bd36fd2a63be28a5d17bc783c23bfe8b681e86e))
+
 ## [1.7.1](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.7.0...v1.7.1) (2026-12-28)
 
 
