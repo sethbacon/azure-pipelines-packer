@@ -135,6 +135,11 @@ const SITE_ROWS: SiteRow[] = [
         fn: 'requestToken', sink: 'generateIdToken', verdict: 'PROXIED-BY-PACKAGE',
         why: 'the same delegated token request, for the HCP Packer registry; called again while Packer runs, because Packer exchanges the token itself and may do so more than once (#584)',
     },
+    {
+        file: 'Tasks/PackerTask/PackerTaskV1/src/hcp-channel.ts',
+        fn: 'request', sink: 'httpsRequest', verdict: 'PROXIED-BY-PACKAGE',
+        why: 'every request of hcp_promote to the HCP API; the tunnel and the masking of the proxy password are in @4cloudguru/pipeline-task-core, and HcpPromoteL0 checks that each request is given the agent (#584)',
+    },
 ];
 
 describe('outbound proxy parity (class test #196)', function () {

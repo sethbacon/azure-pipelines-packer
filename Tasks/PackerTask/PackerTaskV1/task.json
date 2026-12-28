@@ -47,7 +47,7 @@
       "label": "Command",
       "defaultValue": "build",
       "required": true,
-      "helpMarkDown": "The Packer command to run.",
+      "helpMarkDown": "The Packer command to run, or `hcp_promote` to point an HCP Packer channel at a version. `hcp_promote` does not need Packer on the agent.",
       "options": {
         "init": "init",
         "validate": "validate",
@@ -59,7 +59,8 @@
         "hcl2_upgrade": "hcl2_upgrade",
         "plugins": "plugins",
         "version": "version",
-        "custom": "custom"
+        "custom": "custom",
+        "hcp_promote": "hcp_promote (HCP Packer channel)"
       }
     },
     {
@@ -76,7 +77,7 @@
       "label": "Template path",
       "defaultValue": ".",
       "required": false,
-      "visibleRule": "command != version && command != custom",
+      "visibleRule": "command != version && command != custom && command != hcp_promote",
       "helpMarkDown": "Path to the Packer template file or directory (HCL2). Defaults to the current directory."
     },
     {
@@ -375,8 +376,8 @@
       "defaultValue": "",
       "required": false,
       "groupName": "hcpRegistry",
-      "visibleRule": "command = build || command = validate || command = inspect || command = console || command = custom",
-      "helpMarkDown": "Optional, with any provider. HashiCorp Cloud Platform service connection (Pipeline HCP for Packer) that Packer uses to push build metadata to an HCP Packer registry and to read from it. What is pushed is set in the template's [hcp_packer_registry](https://developer.hashicorp.com/packer/docs/templates/hcl_templates/blocks/build/hcp_packer_registry) block. Needs Packer 1.9.1 or later."
+      "visibleRule": "command = build || command = validate || command = inspect || command = console || command = custom || command = hcp_promote",
+      "helpMarkDown": "Required for `hcp_promote`, otherwise optional with any provider. HashiCorp Cloud Platform service connection (Pipeline HCP for Packer) that Packer uses to push build metadata to an HCP Packer registry and to read from it. What is pushed is set in the template's [hcp_packer_registry](https://developer.hashicorp.com/packer/docs/templates/hcl_templates/blocks/build/hcp_packer_registry) block. Needs Packer 1.9.1 or later."
     },
     {
       "name": "environmentAuthSchemeHCP",
@@ -385,7 +386,7 @@
       "defaultValue": "ServiceConnection",
       "required": false,
       "groupName": "hcpRegistry",
-      "visibleRule": "command = build || command = validate || command = inspect || command = console || command = custom",
+      "visibleRule": "command = build || command = validate || command = inspect || command = console || command = custom || command = hcp_promote",
       "helpMarkDown": "How Packer signs in to HCP.",
       "options": {
         "ServiceConnection": "Client ID and secret (service connection)",
@@ -409,8 +410,38 @@
       "defaultValue": "",
       "required": false,
       "groupName": "hcpRegistry",
-      "visibleRule": "command = build || command = validate || command = inspect || command = console || command = custom",
+      "visibleRule": "command = build || command = validate || command = inspect || command = console || command = custom || command = hcp_promote",
       "helpMarkDown": "Optional. Use this HCP project instead of the one in the service connection. The service principal must have access to it."
+    },
+    {
+      "name": "hcpBucketName",
+      "type": "string",
+      "label": "HCP Packer bucket",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "hcpRegistry",
+      "visibleRule": "command = hcp_promote",
+      "helpMarkDown": "Required. Bucket that holds the version, for example `$(imageBuild.hcpPackerBucketName)` from the build step."
+    },
+    {
+      "name": "hcpChannelName",
+      "type": "string",
+      "label": "HCP Packer channel",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "hcpRegistry",
+      "visibleRule": "command = hcp_promote",
+      "helpMarkDown": "Required. Channel to point at the version, for example `production`. It must exist already. HCP manages the `latest` channel itself, so it cannot be used here."
+    },
+    {
+      "name": "hcpVersionFingerprint",
+      "type": "string",
+      "label": "HCP Packer version fingerprint",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "hcpRegistry",
+      "visibleRule": "command = hcp_promote",
+      "helpMarkDown": "Required. Fingerprint of the version, for example `$(imageBuild.hcpPackerFingerprint)` from the build step. Every build of the version must have finished."
     },
     {
       "name": "variableFiles",
@@ -678,6 +709,7 @@
       "defaultValue": "",
       "required": false,
       "groupName": "advanced",
+      "visibleRule": "command != hcp_promote",
       "helpMarkDown": "Free-form additional arguments appended to the Packer command. These are echoed in cleartext in the build log \u2014 do not put secrets here."
     }
   ],

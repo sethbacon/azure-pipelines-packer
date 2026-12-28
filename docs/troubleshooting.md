@@ -64,6 +64,8 @@ Confirm the **provider** input matches the service connection you supplied and t
 - **`hcpPackerVersionId` is empty.** Packer reports the bucket and the version only for a source that finished. When every source failed, only `hcpPackerFingerprint` is set. All three are empty when the template has no `hcp_packer_registry` block, when `HCP_PACKER_REGISTRY` is `off`, and with `-machine-readable` in `commandOptions`.
 - **"requires both HCP_CLIENT_ID and HCP_CLIENT_SECRET"** with Workload Identity Federation means Packer is older than 1.14.2.
 - **"exchange token status code …"** means HCP refused the pipeline's token. Compare the issuer, the audience and the `--conditional-access` statement of the workload identity provider with [the setup guide](wif-setup.md#hcp-packer-registry). The names in the statement must match the organization, project and service connection exactly.
+- **"HCP did not accept PATCH … HTTP 404"** from `hcp_promote` means the bucket, the channel or the version does not exist in the project of the connection. The task does not create channels.
+- **"hcpVersionFingerprint '$(…)' is not a valid URL path segment"** means the variable was never set. Check the name of the build step, and [how to read it from another stage](yaml-examples.md#hcp_promote).
 
 ## Azure / OCI / vSphere: credentials seem to be ignored
 

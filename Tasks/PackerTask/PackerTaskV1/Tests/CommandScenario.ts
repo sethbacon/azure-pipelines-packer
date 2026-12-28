@@ -7,6 +7,8 @@ export interface Scenario {
     /** The only command line Packer is expected to be run with. */
     exec?: string;
     code?: number;
+    /** Packer is not installed. */
+    noPacker?: boolean;
     stdout?: string;
     connectionToken?: string;
     /** Token that Azure DevOps issues for a service connection. */
@@ -28,8 +30,8 @@ const tr = new tmrm.TaskMockRunner(path.join(__dirname, 'RunCommand.js'));
 tr.setInput('provider', 'none');
 for (const [name, value] of Object.entries(scenario.inputs)) tr.setInput(name, value);
 tr.setAnswers({
-    which: { packer: 'packer' },
-    checkPath: { packer: true },
+    which: scenario.noPacker ? {} : { packer: 'packer' },
+    checkPath: { packer: !scenario.noPacker },
     exec: scenario.exec ? { [scenario.exec]: { code: scenario.code ?? 0, stdout: scenario.stdout ?? '' } } : {},
 });
 if (scenario.idToken) {

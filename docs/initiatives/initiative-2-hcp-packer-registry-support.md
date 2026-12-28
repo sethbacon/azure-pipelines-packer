@@ -5,7 +5,8 @@
 > field of the connection, like the AWS region. `HCP_PROJECT_ID` needs Packer **1.9.1**, so that is the minimum
 > version, not 1.7.6. With workload identity federation the token is in a file, not in an environment variable,
 > so that it can be renewed during a long build. And the task removes the access token that the HCP SDK saves in
-> the agent user's home folder.
+> the agent user's home folder. Pointing a channel at a version, which this plan left out, is the `hcp_promote`
+> command (`src/hcp-channel.ts`).
 
 ## TL;DR
 Add optional, cross-cutting "HCP Packer registry" auth to `azure-pipelines-packer`'s
