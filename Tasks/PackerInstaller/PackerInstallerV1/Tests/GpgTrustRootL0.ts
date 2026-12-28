@@ -69,6 +69,13 @@ describe('embedded HashiCorp key verifies releases from every self-signature gen
         });
     }
 
+    it('a missing signature fails only when one is required', async () => {
+        client.fetchBufferAllow404 = async () => null;
+        const url = 'https://releases.example.com/SHA256SUMS.sig';
+        await assert.rejects(verifyGpgSignature('sums', url, true), /GPG signature file unavailable \(https:\/\/releases\.example\.com\/SHA256SUMS\.sig\)/);
+        assert.strictEqual(await verifyGpgSignature('sums', url, false), false);
+    });
+
     it('rejects an empty signature file, and names it, when no signature is required', async () => {
         client.fetchBufferAllow404 = async () => new Uint8Array();
         await assert.rejects(verifyGpgSignature('sums', 'https://releases.example.com/SHA256SUMS.sig'), /releases\.example\.com\/SHA256SUMS\.sig could not be read as a signature/);
