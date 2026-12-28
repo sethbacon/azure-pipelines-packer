@@ -74,7 +74,7 @@ npm install --include=dev
    - `Check Version Consistency` — validates the version fields in each `task.json`.
    - `Check Shared Module Provenance` — every module copied from
      `azure-pipelines-terraform` must carry its `@shared-module` provenance header
-     and every outbound egress must be authorized (`scripts/check-shared-modules.js`);
+     (`scripts/check-shared-modules.js`);
      five class gates run here as composite actions from `4cloudguru/shared-workflows`,
      called by full commit SHA rather than kept as copies here —
      `check-enforced-disciplines`, `check-proxy-parity` (every outbound HTTP call must

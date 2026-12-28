@@ -167,9 +167,9 @@ jobs:
           min-claims: 59
       # The root package.json's devDependencies (tfx-cli, @cyclonedx/cyclonedx-npm,
       # rimraf, typescript) are installed here and by release.yml's build/package/
-      # sbom-and-sign/publish-marketplace jobs -- unlike a typical devDependency,
-      # tfx-cli ships bundled into the signed .vsix, so this is not omit-able the
-      # way the per-task audits omit dev (#335): everything at root IS what ships.
+      # sbom-and-sign/publish-marketplace jobs. None of them ships in the .vsix, but they
+      # build and publish it, so this audit does not omit dev the way the per-task
+      # audits do (#335).
       - name: Install root dependencies
         run: npm ci --ignore-scripts
       - name: Audit root build/publish toolchain
