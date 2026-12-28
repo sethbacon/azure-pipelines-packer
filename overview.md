@@ -9,7 +9,7 @@ Install [HashiCorp Packer](https://www.packer.io/) and run Packer commands to bu
 Finds in cache or downloads a specific version of Packer and prepends it to the `PATH`. Download from:
 
 - **HashiCorp official releases** (`releases.hashicorp.com`) — GPG-verified
-- **Private registry** — a `terraform-registry-backend` instance serving a `packer` binary mirror
+- **Private registry** — a registry that serves a `packer` binary mirror ([the requests it must answer](https://github.com/sethbacon/azure-pipelines-packer/blob/main/docs/yaml-examples.md#download-from-a-private-registry-backend))
 - **Custom mirror URL** — any HTTPS server mirroring the HashiCorp releases directory structure
 
 ### Pipeline Packer
@@ -25,7 +25,14 @@ Runs any Packer CLI command — `init`, `validate`, `build`, `fmt`, `inspect`, `
 | `vsphere` | vSphere/vCenter service connection (username + password) |
 | `none` | No cloud credentials — for Docker, QEMU, VirtualBox, VMware, Hyper-V, and Vagrant builders |
 
-With any provider, an optional HCP service connection (client ID and secret, or Workload Identity Federation) lets Packer push build metadata to an HCP Packer registry. The bucket, version and fingerprint are available to later steps as output variables, and the `hcp_promote` command points a channel at a tested version.
+### HCP Packer registry
+
+With any provider, an optional HCP service connection (client ID and secret, or Workload Identity Federation) lets Packer push build metadata to an HCP Packer registry and read images from it. The bucket, version and fingerprint are available to later steps as output variables, and the `hcp_promote` command points a channel at a tested version. See the [complete pipeline](https://github.com/sethbacon/azure-pipelines-packer/blob/main/docs/yaml-examples.md#end-to-end-hcp-packer-pipeline) that builds, tests, waits for approval and releases.
+
+## Requirements
+
+- Azure Pipelines agent 4.265.1 or later. The tasks run on Node 24.
+- For the HCP Packer registry, Packer 1.9.3 or later, or 1.14.2 or later with Workload Identity Federation.
 
 ## Example
 
@@ -36,6 +43,12 @@ steps:
       packerVersion: latest
 
   - task: PipelinePacker@1
+    displayName: Download the plugins of the template
+    inputs:
+      command: init
+      templatePath: ./images/ubuntu
+
+  - task: PipelinePacker@1
     displayName: Build Azure image
     inputs:
       command: build
@@ -44,7 +57,7 @@ steps:
       templatePath: ./images/ubuntu
 ```
 
-See the [GitHub repository](https://github.com/sethbacon/azure-pipelines-packer) for full documentation.
+See the [YAML examples](https://github.com/sethbacon/azure-pipelines-packer/blob/main/docs/yaml-examples.md) for every command and provider, and the [GitHub repository](https://github.com/sethbacon/azure-pipelines-packer) for full documentation.
 
 ## Trademarks
 

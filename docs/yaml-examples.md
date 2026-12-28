@@ -5,7 +5,10 @@
 - [`PipelinePackerInstaller@1`](#pipelinepackerinstaller1) — install Packer
 - [`PipelinePacker@1`](#pipelinepacker1) — run Packer commands
 - [End-to-end image factory](#end-to-end-image-factory) — install → init → validate → build
+- [HCP Packer](#build-with-hcp-packer) — [build and record](#build-with-hcp-packer), [sign in without a secret](#sign-in-without-a-stored-secret), [use the version later](#use-the-hcp-packer-version-in-later-steps), [rerun a failed build](#rerun-a-failed-build-into-the-same-hcp-packer-version), [start from an image in a channel](#start-from-an-image-in-a-channel), [release](#hcp_promote), [go back](#go-back-to-an-earlier-image)
+- [End-to-end HCP Packer pipeline](#end-to-end-hcp-packer-pipeline) — build → test → approve → release
 - [Chaining a built image into Terraform](#chaining-a-built-image-into-terraform)
+- [Other inputs](#other-inputs)
 
 ---
 
@@ -51,7 +54,12 @@ The mirror must serve files at the same path structure as `releases.hashicorp.co
 
 ### Download from a private registry backend
 
-Points at a [terraform-registry-backend](https://github.com/sethbacon/terraform-registry-backend) instance that mirrors the `packer` binary. The registry resolves `latest` and returns a pre-signed, SHA256-verified download URL.
+Points at a registry that mirrors the `packer` binary with the `terraform-registry-backend` API. The installer sends two requests, with `registryMirrorName` as `<name>`:
+
+| Request | Answer |
+| --- | --- |
+| `GET <registryUrl>/terraform/binaries/<name>/versions/latest` | `version`. Only sent for `packerVersion: latest` |
+| `GET <registryUrl>/terraform/binaries/<name>/versions/<version>/<os>/<arch>` | `download_url` (https) and `sha256` of the zip file |
 
 ```yaml
 - task: PipelinePackerInstaller@1
@@ -67,11 +75,15 @@ Points at a [terraform-registry-backend](https://github.com/sethbacon/terraform-
     registryAllowedHosts: '*.s3.amazonaws.com'
 ```
 
+A pinned version that is already cached and verified on the agent is used without contacting the source, so it also works while the agent is offline. `latest` always needs the source.
+
 After this task, `$(packerLocation)` holds the binary path and `$(packerDownloadedFrom)` records the source (`hashicorp`, `registry:<url>`, `mirror:<url>`, or `cache`).
 
 ---
 
 ## PipelinePacker@1
+
+The examples show one step each. Packer 1.10 and later do not include the plugins for clouds and hypervisors, so run [`init`](#init) in the same job before `validate` and `build`.
 
 ### init
 
@@ -381,7 +393,7 @@ Use `provider: 'none'` for builders that need no cloud credentials. Pass any bui
 
 An HCP service connection lets Packer push build metadata to an [HCP Packer registry](https://developer.hashicorp.com/hcp/docs/packer). It is separate from `provider`, so it works next to any of them.
 
-1. In HCP, create a service principal with the Contributor role on the project that holds the registry, and generate a key for it.
+1. In HCP, create a service principal with the Contributor role on the project that holds the registry, and generate a key for it. To store no key, see [below](#sign-in-without-a-stored-secret).
 2. In Azure DevOps, create a **Pipeline HCP for Packer** service connection with the key's client ID and client secret, and the ID of the HCP project.
 3. Name the connection on the step:
 
@@ -411,9 +423,27 @@ build {
 - **Packer 1.9.3 or later is required** for a service principal that belongs to one project. For one that belongs to the organization, 1.9.1 is enough; older versions ignore `HCP_PROJECT_ID`.
 - `hcpProjectId` selects another project for one step, if the service principal has access to it.
 - `build`, `validate`, `inspect`, `console` and `custom` get the credentials. `inspect` and `console` use them when the template reads from the registry, for example with the `hcp-packer-artifact` data source, but Packer does not report a failed sign-in for these two. `validate` uses them only with `-evaluate-datasources` in `commandOptions`.
-- To sign in without a stored secret, use [Workload Identity Federation](wif-setup.md#hcp-packer-registry). It needs Packer 1.14.2 or later.
 - Packer saves its HCP access token in `~/.config/hcp/creds-cache.json`, in the home folder of the agent's user. The task removes that token after the command, so later jobs on a self-hosted agent cannot use it.
 - The task passes the connection to Packer as `HCP_CLIENT_ID`, `HCP_CLIENT_SECRET` and `HCP_PROJECT_ID`, and removes them after the command. Without a connection it leaves these variables alone, so a pipeline that maps them with `env` on the step still works. When you map them yourself, always set `HCP_PROJECT_ID`: it is mandatory if the service principal belongs to one project, and otherwise Packer uses the oldest project it can see. Do not use the `environmentVariables` input, which is not meant for secrets.
+
+#### Sign in without a stored secret
+
+With Workload Identity Federation the service connection holds only the project ID, and HCP trusts the pipeline's own token. Set it up once with [the guide](wif-setup.md#hcp-packer-registry), then name the provider on the step. This needs Packer 1.14.2 or later.
+
+```yaml
+- task: PipelinePacker@1
+  name: imageBuild
+  inputs:
+    command: 'build'
+    provider: 'aws'
+    environmentServiceNameAWS: 'my-aws-service-connection'
+    environmentServiceNameHCP: 'my-hcp-service-connection'
+    environmentAuthSchemeHCP: 'WorkloadIdentityFederation'
+    hcpWorkloadProviderResourceName: 'iam/project/<HCP_PROJECT_ID>/service-principal/azure-devops/workload-identity-provider/azure-devops'
+    templatePath: './images/ubuntu'
+```
+
+The last two inputs work the same way on every command that takes an HCP connection, including `hcp_promote`.
 
 #### Use the HCP Packer version in later steps
 
@@ -460,51 +490,92 @@ A template with several sources can fail halfway, for example when one cloud has
 
 - **A completed version cannot be built again.** If a later step in the same job fails, a rerun starts the job from the beginning, and Packer stops because the version is complete. Put steps that can fail after the build in another job.
 - **Use each fingerprint once per bucket.** If one run builds two templates into the same bucket, add something to tell them apart, such as `ado-$(Build.BuildId)-arm64`.
-### hcp_promote
 
-Templates and Terraform configurations usually read an image through a [channel](https://developer.hashicorp.com/hcp/docs/packer/manage/channel) of its HCP Packer bucket, such as `production`. `hcp_promote` points a channel at a version, so a pipeline can release an image after it was tested. Put it behind an [approval](https://learn.microsoft.com/azure/devops/pipelines/process/approvals) by using a deployment job:
+#### Start from an image in a channel
+
+A template can use an image from HCP Packer as its base, so that every application image starts from the released base image. The template looks up the version in a channel and then the image for one cloud and region. These data sources need Packer 1.10.1 or later.
+
+```hcl
+data "hcp-packer-version" "base" {
+  bucket_name  = "ubuntu"
+  channel_name = "production"
+}
+
+data "hcp-packer-artifact" "base" {
+  bucket_name         = "ubuntu"
+  version_fingerprint = data.hcp-packer-version.base.fingerprint
+  platform            = "aws"
+  region              = "us-east-1"
+}
+
+source "amazon-ebs" "app" {
+  source_ami = data.hcp-packer-artifact.base.external_identifier
+  # ...
+}
+```
+
+Name the HCP connection on every step that reads the template. `validate` looks up the image only with `-evaluate-datasources`; add it to find a missing channel or image before the build starts.
 
 ```yaml
-stages:
-  - stage: Build
-    jobs:
-      - job: image
-        steps:
-          - task: PipelinePackerInstaller@1
-          - task: PipelinePacker@1
-            name: imageBuild
-            inputs:
-              command: 'build'
-              provider: 'aws'
-              environmentServiceNameAWS: 'my-aws-service-connection'
-              environmentServiceNameHCP: 'my-hcp-service-connection'
-              templatePath: './images/ubuntu'
+- task: PipelinePacker@1
+  inputs:
+    command: 'validate'
+    provider: 'aws'
+    environmentServiceNameAWS: 'my-aws-service-connection'
+    environmentServiceNameHCP: 'my-hcp-service-connection'
+    templatePath: './images/app'
+    commandOptions: '-evaluate-datasources'
 
-  - stage: Release
-    dependsOn: Build
-    jobs:
-      - deployment: promote
-        environment: 'production-images' # add the approval to this environment
-        variables:
-          fingerprint: $[ stageDependencies.Build.image.outputs['imageBuild.hcpPackerFingerprint'] ]
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - checkout: none
-                - task: PipelinePacker@1
-                  inputs:
-                    command: 'hcp_promote'
-                    environmentServiceNameHCP: 'my-hcp-service-connection'
-                    hcpBucketName: 'ubuntu'
-                    hcpChannelName: 'production'
-                    hcpVersionFingerprint: '$(fingerprint)'
+- task: PipelinePacker@1
+  inputs:
+    command: 'build'
+    provider: 'aws'
+    environmentServiceNameAWS: 'my-aws-service-connection'
+    environmentServiceNameHCP: 'my-hcp-service-connection'
+    templatePath: './images/app'
 ```
+
+### hcp_promote
+
+Templates and Terraform configurations usually read an image through a [channel](https://developer.hashicorp.com/hcp/docs/packer/manage/channel) of its HCP Packer bucket, such as `production`. `hcp_promote` points a channel at a version, so a pipeline can release an image after it was tested.
+
+```yaml
+- task: PipelinePacker@1
+  inputs:
+    command: 'hcp_promote'
+    environmentServiceNameHCP: 'my-hcp-service-connection'
+    hcpBucketName: '$(imageBuild.hcpPackerBucketName)'
+    hcpChannelName: 'production'
+    hcpVersionFingerprint: '$(imageBuild.hcpPackerFingerprint)'
+```
+
+This step runs in the same job as the build step named `imageBuild`. To test the image and ask for approval first, see [End-to-end HCP Packer pipeline](#end-to-end-hcp-packer-pipeline).
 
 - It calls the HCP API itself, so the job does not need Packer or the template.
 - The channel must exist. Create it once in HCP. `latest` is managed by HCP and cannot be set.
 - The service principal needs the Contributor role on the project. Both ways to sign in work, including [Workload Identity Federation](wif-setup.md#hcp-packer-registry).
-- To go back to an earlier image, run it again with the fingerprint of that version.
+
+#### Go back to an earlier image
+
+Point the channel at the version that worked before. Its fingerprint is on the version's page in HCP and in the log of the pipeline that released it. A small pipeline that asks for the fingerprint when it is started:
+
+```yaml
+trigger: none
+
+parameters:
+  - name: fingerprint
+    displayName: 'Fingerprint of the version to go back to'
+    type: string
+
+steps:
+  - task: PipelinePacker@1
+    inputs:
+      command: 'hcp_promote'
+      environmentServiceNameHCP: 'my-hcp-service-connection'
+      hcpBucketName: 'ubuntu'
+      hcpChannelName: 'production'
+      hcpVersionFingerprint: '${{ parameters.fingerprint }}'
+```
 
 ### plugins
 
@@ -530,6 +601,12 @@ stages:
     command: 'console'
     templatePath: './images/ubuntu'
     consoleExpression: 'var.image_version'
+
+- task: PipelinePacker@1
+  inputs:
+    command: 'fix'
+    templatePath: './legacy/template.json'
+    fixOutputFile: './legacy/template.fixed.json'   # without it, the result is only printed
 
 - task: PipelinePacker@1
   inputs:
@@ -597,6 +674,103 @@ steps:
 
 ---
 
+## End-to-end HCP Packer pipeline
+
+This pipeline builds an image and records it in HCP Packer, tests it, waits for an approval, and then points the `production` channel at it. It stores no HCP secret; with a client ID and secret in the connection, leave out the two Workload Identity Federation inputs.
+
+Before the first run:
+
+- Create the [service connection and the workload identity provider](wif-setup.md#hcp-packer-registry).
+- Create the `production-images` [environment](https://learn.microsoft.com/azure/devops/pipelines/process/environments) in Azure DevOps and add an [approval](https://learn.microsoft.com/azure/devops/pipelines/process/approvals) to it.
+- Add an [`hcp_packer_registry`](#build-with-hcp-packer) block and a [`manifest`](https://developer.hashicorp.com/packer/docs/post-processors/manifest) post-processor to the template. The test stage gets the image ID from the manifest.
+- Create the `production` channel before the first release. A channel belongs to a bucket, and the first build creates the bucket, so you can add the channel while the `Release` stage waits for approval.
+
+```yaml
+trigger:
+  branches:
+    include: [main]
+
+variables:
+  hcpProvider: 'iam/project/<HCP_PROJECT_ID>/service-principal/azure-devops/workload-identity-provider/azure-devops'
+
+stages:
+  - stage: Build
+    jobs:
+      - job: image
+        steps:
+          - task: PipelinePackerInstaller@1
+            displayName: 'Install Packer'
+            inputs:
+              packerVersion: 'latest'
+
+          - task: PipelinePacker@1
+            displayName: 'packer init'
+            inputs:
+              command: 'init'
+              templatePath: './images/ubuntu'
+
+          - task: PipelinePacker@1
+            displayName: 'packer validate'
+            inputs:
+              command: 'validate'
+              provider: 'aws'
+              environmentServiceNameAWS: 'my-aws-service-connection'
+              templatePath: './images/ubuntu'
+
+          - task: PipelinePacker@1
+            name: imageBuild
+            displayName: 'packer build'
+            inputs:
+              command: 'build'
+              provider: 'aws'
+              environmentServiceNameAWS: 'my-aws-service-connection'
+              environmentServiceNameHCP: 'my-hcp-service-connection'
+              environmentAuthSchemeHCP: 'WorkloadIdentityFederation'
+              hcpWorkloadProviderResourceName: '$(hcpProvider)'
+              templatePath: './images/ubuntu'
+              manifestFile: './images/ubuntu/manifest.json'
+
+  - stage: Test
+    dependsOn: Build
+    jobs:
+      - job: image
+        variables:
+          imageId: $[ stageDependencies.Build.image.outputs['imageBuild.artifactId'] ]
+        steps:
+          - bash: ./images/ubuntu/test-image.sh "$IMAGE_ID"   # your own test of the new image
+            env:
+              IMAGE_ID: $(imageId)
+
+  - stage: Release
+    dependsOn: [Build, Test]   # Build too, or its output variables cannot be read here
+    jobs:
+      - deployment: promote
+        environment: 'production-images'
+        variables:
+          bucket: $[ stageDependencies.Build.image.outputs['imageBuild.hcpPackerBucketName'] ]
+          fingerprint: $[ stageDependencies.Build.image.outputs['imageBuild.hcpPackerFingerprint'] ]
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: PipelinePacker@1
+                  displayName: 'Release the image'
+                  inputs:
+                    command: 'hcp_promote'
+                    environmentServiceNameHCP: 'my-hcp-service-connection'
+                    environmentAuthSchemeHCP: 'WorkloadIdentityFederation'
+                    hcpWorkloadProviderResourceName: '$(hcpProvider)'
+                    hcpBucketName: '$(bucket)'
+                    hcpChannelName: 'production'
+                    hcpVersionFingerprint: '$(fingerprint)'
+```
+
+- The test is in its own stage, so when it fails you can rerun it without building the image again. For AWS, the image ID has the form `<region>:<AMI ID>`.
+- If a template builds for several clouds, [set the fingerprint yourself](#rerun-a-failed-build-into-the-same-hcp-packer-version) so that a rerun builds only what is missing.
+- To release to several channels one after the other, for example `staging` and then `production`, add a stage like `Release` for each, with its own environment.
+
+---
+
 ## Chaining a built image into Terraform
 
 When the `build` step has a `manifestFile`, the last build's artifact id is published as the output variable `artifactId`. An output variable is read through the **name of the step** that set it, so give the build step a `name:` and use `$(<step name>.artifactId)`. Pass it to a downstream Terraform task (e.g. the sibling [Pipeline Tasks for Terraform](https://github.com/sethbacon/azure-pipelines-terraform) extension):
@@ -646,3 +820,61 @@ stages:
 ```
 
 Then pass `$(imageId)` to the task. These forms are for ordinary jobs; [deployment jobs](https://learn.microsoft.com/azure/devops/pipelines/process/deployment-jobs#support-for-output-variables) add the lifecycle hook or job name to the output name.
+
+### Read the released image from HCP Packer
+
+With [HCP Packer](#build-with-hcp-packer), Terraform can look up the image in a channel instead of getting an ID from the pipeline. It then always uses the version that [`hcp_promote`](#hcp_promote) released last:
+
+```hcl
+provider "hcp" {
+  project_id = "<HCP_PROJECT_ID>"
+}
+
+data "hcp_packer_artifact" "ubuntu" {
+  bucket_name  = "ubuntu"
+  channel_name = "production"
+  platform     = "aws"
+  region       = "us-east-1"
+}
+
+resource "aws_instance" "web" {
+  ami           = data.hcp_packer_artifact.ubuntu.external_identifier
+  instance_type = "t3.micro"
+}
+```
+
+The HCP service connection belongs to this extension, and Terraform tasks cannot use it. Give Terraform's `hcp` provider the key of a service principal through secret pipeline variables:
+
+```yaml
+  - task: PipelineTerraformTask@5
+    inputs:
+      command: 'plan'
+      provider: 'aws'
+      environmentServiceNameAWS: 'my-aws-connection'
+    env:
+      HCP_CLIENT_ID: $(hcpClientId)
+      HCP_CLIENT_SECRET: $(hcpClientSecret)   # secret pipeline variable
+```
+
+---
+
+## Other inputs
+
+These inputs of `PipelinePacker@1` are not in an example above:
+
+| Input | Command or provider | What it does |
+| --- | --- | --- |
+| `workingDirectory` | all | Folder in which Packer runs. The default is the root of the repository |
+| `syntaxOnly` | `validate` | Checks only the syntax (`-syntax-only`) |
+| `exceptBuilds` | `build` | Skips these builds (`-except`), the opposite of `onlyBuilds` |
+| `parallelBuilds` | `build` | How many builds run at the same time (`-parallel-builds`) |
+| `onError` | `build` | What Packer does when a build fails: `cleanup`, `abort` or `run-cleanup-provisioner` (`-on-error`) |
+| `force` | `build` | Builds even if the result of an earlier build is in the way (`-force`) |
+| `disableColor` | `build` | Output without colors (`-color=false`) |
+| `fmtWrite` | `fmt` | Reformats the files instead of failing on a difference |
+| `fixValidate` | `fix` | Set it to `false` to skip the validation of the result (`-validate=false`) |
+| `withAnnotations` | `hcl2_upgrade` | Adds comments that explain the conversion (`-with-annotations`) |
+| `secureVarsFile` | `build`, `validate`, `custom` | A variable file from the Secure Files library. Its values are hidden in the log; see [SECURITY.md](../SECURITY.md#credential-handling) for the limits |
+| `environmentAzureRmOverrideSubscriptionID` | `azurerm` | Uses another subscription than the one in the connection |
+| `awsSessionName` | `aws` | [Session name of the assumed role](wif-setup.md#role-session-name--per-run-by-default-and-pinning-it-in-the-trust-policy) |
+| `hcpProjectId` | HCP connection | Uses another HCP project than the one in the connection |

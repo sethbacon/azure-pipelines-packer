@@ -8,10 +8,12 @@ This extension is modelled on, and a sibling of, [azure-pipelines-terraform](htt
 
 ## Tasks
 
-| Task | ID | Purpose |
+| Task | Name in the editor | Purpose |
 | --- | --- | --- |
 | `PipelinePackerInstaller@1` | Pipeline Packer tool installer | Install Packer from HashiCorp releases, a private registry, or a custom mirror |
-| `PipelinePacker@1` | Pipeline Packer | Run any Packer command with cloud service-connection auth |
+| `PipelinePacker@1` | Pipeline Packer | Run any Packer command with cloud service-connection auth, and release images in an HCP Packer registry |
+
+The tasks run on Node 24, which needs Azure Pipelines agent 4.265.1 or later.
 
 ## Repository layout
 
@@ -49,12 +51,12 @@ npm run package:dev
 
 ## Documentation
 
-- [YAML examples](docs/yaml-examples.md) — installer + every command/provider, end-to-end pipelines
+- [YAML examples](docs/yaml-examples.md) — installer + every command/provider, end-to-end pipelines, [HCP Packer](docs/yaml-examples.md#end-to-end-hcp-packer-pipeline)
 - [Workload Identity Federation setup](docs/wif-setup.md) — Azure/AWS/GCP/OCI and the HCP Packer registry, least-privilege trust policies
 - [Troubleshooting](docs/troubleshooting.md)
 - [Contributing](CONTRIBUTING.md) — dev workflow, testing, release process
 - [Security policy](SECURITY.md)
-- [Initiative 1 plan](docs/initiatives/initiative-1-packer-extension.md)
+- Plans: [the extension](docs/initiatives/initiative-1-packer-extension.md), [HCP Packer registry support](docs/initiatives/initiative-2-hcp-packer-registry-support.md)
 
 ## Service connections
 

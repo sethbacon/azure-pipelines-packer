@@ -1,6 +1,6 @@
 # Plan: Add HCP Packer Registry Support to PipelinePacker@1
 
-> **Status:** Phases 1 (`src/hcp-registry-credentials.ts`) and 2 (`src/hcp-build-output.ts`) are built, with four
+> **Status: SHIPPED in 1.7.0.** Phases 1 (`src/hcp-registry-credentials.ts`) and 2 (`src/hcp-build-output.ts`) are built, with four
 > changes from this plan. The project ID is required instead of only warned about, and it is an authentication
 > field of the connection, like the AWS region. `HCP_PROJECT_ID` needs Packer **1.9.1**, so that is the minimum
 > version, not 1.7.6. With workload identity federation the token is in a file, not in an environment variable,

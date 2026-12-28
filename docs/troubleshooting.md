@@ -9,6 +9,10 @@ The command task could not locate the `packer` binary on the `PATH`.
 
 The installer prepends the binary directory to `PATH` for subsequent tasks in the same job.
 
+## Packer reports missing plugins
+
+Packer 1.10 and later do not include the plugins for clouds and hypervisors. Declare them in the template's `required_plugins` block and run the `init` command in the same job before `validate` and `build`.
+
 ## Installer fails with "Only HTTPS URLs are allowed"
 
 `registryUrl` and `mirrorBaseUrl` must use `https://`. Plain HTTP is rejected before any network access.
@@ -35,6 +39,16 @@ The downloaded archive's hash did not match the published `SHA256SUMS`. This is 
 For `hashicorp` and `mirror` sources the installer verifies the `SHA256SUMS.sig` against HashiCorp's release key. If the `.sig` is missing and `requireGpgSignature` is `true` (the default), the task fails. The same applies when a mirror publishes no `SHA256SUMS` at all: that file is what the `.sig` signs, so there is nothing left to verify and the task fails rather than installing with the toggle enabled but inert. Set `requireGpgSignature: false` only for mirrors that do not serve `.sig` files — you then rely on SHA256 alone.
 
 A download whose checksum or signature fails verification is **deleted** rather than left in the agent's temp directory, so a rejected (possibly tampered) archive never lingers on a persistent self-hosted agent.
+
+## Installer: "Could not re-verify cached Packer"
+
+A cached version is downloaded again and compared when it was cached without a check, or with a weaker one than this job requires.
+
+- **As a warning**, it means the source could not be reached, and the cached version was used. With `requireOnlineReverification` or `forceOnlineReverification` the task fails instead.
+- **"does not match the freshly downloaded, verified release"** means the cached copy is not the official release. Delete that version from the agent's tool cache, find out what changed it, and run the job again.
+- **If the task fails with an HTTP or checksum error instead**, the source did answer, but with something that cannot be used: a sign-in page, a malformed checksum, or HTTP 403 or 404. Correct the URL or the access to the source.
+
+A pinned version that is cached and verified is used without contacting the source, so it also works while the agent is offline.
 
 ## `latest` resolves to an unexpected version
 
@@ -65,7 +79,7 @@ Confirm the **provider** input matches the service connection you supplied and t
 - **"requires both HCP_CLIENT_ID and HCP_CLIENT_SECRET"** with Workload Identity Federation means Packer is older than 1.14.2.
 - **"exchange token status code …"** means HCP refused the pipeline's token. Compare the issuer, the audience and the `--conditional-access` statement of the workload identity provider with [the setup guide](wif-setup.md#hcp-packer-registry). The names in the statement must match the organization, project and service connection exactly.
 - **"HCP did not accept PATCH … HTTP 404"** from `hcp_promote` means the bucket, the channel or the version does not exist in the project of the connection. The task does not create channels.
-- **"hcpVersionFingerprint '$(…)' is not a valid URL path segment"** means the variable was never set. Check the name of the build step, and [how to read it from another stage](yaml-examples.md#hcp_promote).
+- **"hcpVersionFingerprint '$(…)' is not a valid URL path segment"** means the variable was never set. Check the name of the build step, and [how to read it from another stage](yaml-examples.md#end-to-end-hcp-packer-pipeline). A stage can only read the output variables of stages that are in its `dependsOn`.
 
 ## Azure / OCI / vSphere: credentials seem to be ignored
 
@@ -77,7 +91,7 @@ WIF token generation requires the pipeline to allow OAuth token access and the s
 
 ## Build fails partway through with `AADSTS700024` or another mid-build auth error
 
-The ADO OIDC token used for Workload Identity Federation is fetched once at the start of the command and is never refreshed, and the cloud credential exchanged from it is time-limited too. A Packer build that outlives them will fail with an authentication error partway through — for Azure specifically, `AADSTS700024: Client assertion is not within its valid time range`. This is not a misconfiguration: it is a lifetime limitation of the one-shot WIF token exchange. For long-running builds, switch to a Managed Identity-backed connection (Azure), a static-key connection (AWS), or the API-key scheme (OCI). Raising the AWS role's maximum session duration does **not** help. See [Long-running builds and WIF token lifetime](wif-setup.md#long-running-builds-and-wif-token-lifetime) for the lifetimes and the options on all four providers.
+The ADO OIDC token used for Workload Identity Federation with a cloud provider is fetched once at the start of the command and is never refreshed, and the cloud credential exchanged from it is time-limited too. A Packer build that outlives them will fail with an authentication error partway through — for Azure specifically, `AADSTS700024: Client assertion is not within its valid time range`. This is not a misconfiguration: it is a lifetime limitation of the one-shot WIF token exchange. For long-running builds, switch to a Managed Identity-backed connection (Azure), a static-key connection (AWS), or the API-key scheme (OCI). Raising the AWS role's maximum session duration does **not** help. See [Long-running builds and WIF token lifetime](wif-setup.md#long-running-builds-and-wif-token-lifetime) for the lifetimes and the options on all four providers.
 
 ## Resources are left behind after a build is cancelled
 
@@ -112,4 +126,4 @@ During `init` and the `plugins` commands Packer checks each plugin against the `
 
 The installer honours the agent's proxy configuration (`tasks.getHttpProxyConfiguration()`). Ensure the agent's proxy is configured so it can reach `releases.hashicorp.com`, `checkpoint-api.hashicorp.com`, and your registry/mirror.
 
-The default `hashicorp` source does not need the agent to resolve public names itself. The `registry` and `mirror` sources do, because the installer refuses a host that resolves to a private address. If the agent cannot resolve the host ("getaddrinfo ENOTFOUND"), name it in `registryAllowedHosts` or `mirrorAllowedHosts`; a named host is not looked up.
+The default `hashicorp` source does not need the agent to resolve public names itself. The `registry` and `mirror` sources do, because the installer refuses a host that resolves to a private address. If the agent cannot resolve the host ("getaddrinfo ENOTFOUND"), name it in `registryAllowedHosts` or `mirrorAllowedHosts`; a named host is not looked up. A pinned version that is already cached and verified needs neither.
