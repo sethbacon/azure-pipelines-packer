@@ -19,8 +19,8 @@ export function lastArgument(commandLine: string): string | undefined {
 }
 
 /**
- * Whether the HCL2 template at `templatePath` refers to `var.<variableName>` anywhere
- * outside a comment. Returns undefined when the template cannot be read.
+ * Whether the template at `templatePath` refers to `var.<variableName>`, or a legacy JSON one
+ * to {{user `<variableName>`}}, anywhere outside a comment. Returns undefined when the template cannot be read.
  *
  * A declared variable that nothing refers to is legal and silent in Packer, so a
  * credential injected into one is simply not used (#332). This is a text scan, not an
@@ -34,7 +34,7 @@ export function templateRefersToVariable(templatePath: string, workingDirectory:
         const files = fs.statSync(resolved).isDirectory()
             ? fs.readdirSync(resolved).filter(name => /\.pkr\.(hcl|json)$/.test(name)).map(name => path.join(resolved, name))
             : [resolved];
-        const reference = new RegExp(`\\bvar\\.${variableName}(?![A-Za-z0-9_-])`);
+        const reference = new RegExp(`\\bvar\\.${variableName}(?![A-Za-z0-9_-])|\\buser\\s+\\\\?[\`"]${variableName}\\\\?[\`"]`);
         return files.some(file => reference.test(
             fs.readFileSync(file, 'utf8').replace(LITERAL_OR_COMMENT, match => (match.startsWith('"') ? match : ' '))));
     } catch {

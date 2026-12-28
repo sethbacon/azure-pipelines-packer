@@ -267,7 +267,7 @@ A "oci_access_cfg_file" variable was passed in the command line but was not
 found in known variables.
 ```
 
-One case this does **not** catch: a template that declares the variable but never wires it to `access_cfg_file`. Packer accepts that, and the build then falls back to the plugin's own default config lookup.
+One case this does **not** catch: a template that declares the variable but never wires it to `access_cfg_file`. Packer accepts that, and the build then falls back to the plugin's own default config lookup. The task warns when the template never mentions `var.oci_access_cfg_file`.
 
 ### What the task writes
 
@@ -371,11 +371,15 @@ Four recent hardening changes can fail a build that previously ran. Each is list
 
 Move the credential to a service connection. `environmentVariables` is for non-secret builder settings.
 
-Names that redirect a credential, or that belong to the agent, are refused in the same way: `AWS_ENDPOINT_URL*` and `AWS_CONFIG_FILE`; `SYSTEM_*`, `AGENT_*`, `ENDPOINT_*`, `INPUT_*`, `SECUREFILE_*`, `VSTS_*` and `BUILD_BUILDID`; `NODE_OPTIONS`, `NODE_TLS_REJECT_UNAUTHORIZED` and `NODE_EXTRA_CA_CERTS`; and `LD_*` / `DYLD_*`. Matching ignores case, because Windows does. For a custom AWS endpoint, set it in the template (`custom_endpoint_ec2`). Other `BUILD_*` names are still accepted.
+Names that redirect a credential, or that belong to the agent, are refused in the same way: `AWS_ENDPOINT_URL*` and `AWS_CONFIG_FILE`; `HCP_AUTH_URL`, `HCP_AUTH_TLS`, `HCP_API_ADDRESS`, `HCP_API_HOST` and `HCP_API_TLS`; `PATH`; `HOME`, `USERPROFILE` and `APPDATA`, because cloud SDKs look for credentials in the home folder; `SYSTEM_*`, `AGENT_*`, `ENDPOINT_*`, `INPUT_*`, `SECUREFILE_*`, `VSTS_*` and `BUILD_BUILDID`; `NODE_OPTIONS`, `NODE_TLS_REJECT_UNAUTHORIZED` and `NODE_EXTRA_CA_CERTS`; and `LD_*` / `DYLD_*`. Matching ignores case, because Windows does. For a custom AWS endpoint, set it in the template (`custom_endpoint_ec2`). Other `BUILD_*` names are still accepted. To give Packer its own folder for plugins and settings, set `PACKER_CONFIG_DIR` or `PACKER_PLUGIN_PATH` instead of `HOME`.
+
+The refusals protect against mistakes and against a value that arrives through a pipeline variable. They are not a complete list of every name that can influence Packer, a plugin or a script it runs, so do not let untrusted input decide the *names* in `environmentVariables`.
 
 An `AWS_ENDPOINT_URL_STS` inherited from the agent is cleared with a warning on both AWS schemes, and `AWS_ENDPOINT_URL` on the WIF scheme, because the ADO token is posted to that address.
 
-Names that only *configure* an already-chosen identity (`AWS_REGION`, a non-selector `PKR_VAR_arm_*`, a `*PROXY` setting) still warn rather than fail.
+On the WIF scheme the task also clears `AWS_CONFIG_FILE` and `AWS_DEFAULT_PROFILE`, and sets `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true`, so that an address in the agent's `~/.aws/config` cannot receive the token either. The SDK then ignores **every** address from the environment or a config file, not only the one for STS. If your agents reach EC2 or S3 through such an address, set it in the template (`custom_endpoint_ec2`).
+
+Names that only *configure* an already-chosen identity (`AWS_REGION`, a non-selector `PKR_VAR_arm_*`, a `*PROXY` setting) still warn rather than fail. So do names that decide which plugins Packer runs or which certificates it trusts (`PACKER_PLUGIN_PATH`, `PACKER_CONFIG`, `PACKER_CONFIG_DIR`, `XDG_CONFIG_HOME`, `SSL_CERT_FILE`, `SSL_CERT_DIR`).
 
 `ARM_*` is also refused. That is not because this task manages it — `packer-plugin-azure` never reads `ARM_*` at all, and no handler here sets one — but because setting it means you have this extension confused with the sibling Terraform extension, and your credential would otherwise sit there doing nothing.
 

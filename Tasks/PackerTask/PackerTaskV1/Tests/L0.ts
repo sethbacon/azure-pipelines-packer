@@ -511,6 +511,20 @@ describe('PackerTask Test Suite', function () {
             'emergencyCleanup() must clear tracked env vars regardless of whether execute() ever ran');
     });
 
+    it('cleanup removes the files while the variables are still set, and the variables even when that fails', async () => {
+        const parent = new ParentCommandHandler();
+        let during: string | undefined;
+        const handler = {
+            executeCommand: async () => { EnvironmentVariableHelper.setEnvironmentVariable('PACKER_TEST_CLEANUP_ORDER', 'value'); return 0; },
+            cleanupTempFiles: () => { during = process.env['PACKER_TEST_CLEANUP_ORDER']; throw new Error('disk error'); },
+        };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a stand-in for the provider handler
+        (parent as any).createHandler = () => handler;
+        await assert.rejects(parent.execute('none', 'build'), /disk error/);
+        assert.strictEqual(during, 'value');
+        assert.strictEqual(process.env['PACKER_TEST_CLEANUP_ORDER'], undefined);
+    });
+
     it('FixOutputWritten', async () => {
         const tp = path.join(__dirname, 'FixOutputWritten.js');
         const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
