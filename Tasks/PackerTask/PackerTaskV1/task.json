@@ -412,24 +412,6 @@
       "helpMarkDown": "Run init with -upgrade to update installed plugins to the latest matching versions."
     },
     {
-      "name": "githubServiceConnection",
-      "type": "connectedService:github",
-      "label": "GitHub connection",
-      "defaultValue": "",
-      "required": false,
-      "visibleRule": "command = init || pluginsSubCommand = install",
-      "helpMarkDown": "Optional. A GitHub service connection whose token is used as `PACKER_GITHUB_API_TOKEN` to avoid GitHub rate limits when downloading plugins. Preferred over the **GitHub API token** field below: the credential lives in the organization's service-connection store, is rotated there, and never appears in the pipeline definition. Takes precedence when both are set."
-    },
-    {
-      "name": "githubToken",
-      "type": "password",
-      "label": "GitHub API token",
-      "defaultValue": "",
-      "required": false,
-      "visibleRule": "command = init || pluginsSubCommand = install",
-      "helpMarkDown": "Optional. Sets `PACKER_GITHUB_API_TOKEN` to avoid GitHub rate limits when downloading plugins. Prefer **GitHub connection** above, which keeps the token in the service-connection store instead of the pipeline definition. If you use this field instead, reference a pipeline secret variable (e.g. `$(myGithubTokenSecret)`) rather than pasting a token: a literal value here is stored in the pipeline definition and is visible to anyone who can read it. Ignored when a GitHub connection is set."
-    },
-    {
       "name": "syntaxOnly",
       "type": "boolean",
       "label": "Syntax only",
@@ -612,6 +594,24 @@
       "required": false,
       "visibleRule": "pluginsSubCommand = install || pluginsSubCommand = remove",
       "helpMarkDown": "Optional version constraint, e.g. ~> 2.0."
+    },
+    {
+      "name": "githubServiceConnection",
+      "type": "connectedService:github",
+      "label": "GitHub connection",
+      "defaultValue": "",
+      "required": false,
+      "visibleRule": "command = init || pluginsSubCommand = install",
+      "helpMarkDown": "Optional. A GitHub service connection whose token is used as `PACKER_GITHUB_API_TOKEN` to avoid GitHub rate limits when downloading plugins. Preferred over the **GitHub API token** field below: the credential lives in the organization's service-connection store, is rotated there, and never appears in the pipeline definition. Takes precedence when both are set."
+    },
+    {
+      "name": "githubToken",
+      "type": "password",
+      "label": "GitHub API token",
+      "defaultValue": "",
+      "required": false,
+      "visibleRule": "command = init || pluginsSubCommand = install",
+      "helpMarkDown": "Optional. Sets `PACKER_GITHUB_API_TOKEN` to avoid GitHub rate limits when downloading plugins. Prefer **GitHub connection** above, which keeps the token in the service-connection store instead of the pipeline definition. If you use this field instead, reference a pipeline secret variable (e.g. `$(myGithubTokenSecret)`) rather than pasting a token: a literal value here is stored in the pipeline definition and is visible to anyone who can read it. Ignored when a GitHub connection is set."
     },
     {
       "name": "customCommand",
