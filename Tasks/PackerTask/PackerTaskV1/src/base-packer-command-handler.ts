@@ -69,7 +69,7 @@ export abstract class BasePackerCommandHandler {
         return getBoolInputDefaultTrue(name);
     }
 
-    /** Auth schemes shared by the AWS and GCP handlers (both support static-credential and WIF service connections). */
+    /** Auth schemes of the AWS, GCP and OCI handlers (each supports static-credential and WIF service connections). */
     protected static readonly VALID_AUTH_SCHEMES = ["ServiceConnection", "WorkloadIdentityFederation"] as const;
 
     protected validateAuthScheme(scheme: string, inputName: string): void {
@@ -182,6 +182,17 @@ export abstract class BasePackerCommandHandler {
             tool.arg('-var');
             tool.arg(entry);
         }
+    }
+
+    /**
+     * Signs in to HCP and to the provider, and adds what the provider passes on the command
+     * line. HCP first, because a provider may run `packer inspect`, which reads HCP data
+     * sources. Call it before adding the template path: see applyProviderVarArgs().
+     */
+    private async authenticate(tool: ToolRunner, command: PackerAuthorizationCommandInitializer): Promise<void> {
+        await this.hcpRegistry.apply();
+        await this.handleProvider(command);
+        this.applyProviderVarArgs(tool);
     }
 
     /** Adds `-var-file=` tokens (secure file + variableFiles) and `-var key=value` tokens. */
@@ -514,19 +525,16 @@ export abstract class BasePackerCommandHandler {
         const command = this.createAuthCommand("validate");
         const tool = this.packerToolHandler.createToolRunner(command);
 
-        if (tasks.getBoolInput("syntaxOnly", false)) {
+        const syntaxOnly = tasks.getBoolInput("syntaxOnly", false);
+        if (syntaxOnly) {
             tool.arg('-syntax-only');
         }
+        // Also for a syntax check, which includes the variable files.
         await this.applyVarArgs(tool, command.workingDirectory);
         this.applyCommandOptions(tool);
 
-        // handleProvider() may contribute `-var` entries (see providerVarArgs),
-        // and Go's flag parser stops at the first non-flag argument -- so the
-        // template path is appended last, after the provider has run.
-        // First, because a provider may run `packer inspect`, which reads HCP data sources.
-        await this.hcpRegistry.apply();
-        await this.handleProvider(command);
-        this.applyProviderVarArgs(tool);
+        // A syntax check starts no plugin and evaluates nothing, so it gets no credentials.
+        if (!syntaxOnly) await this.authenticate(tool, command);
         tool.arg(this.getTemplatePath());
 
         return tool.execAsync(<IExecOptions>{ cwd: command.workingDirectory });
@@ -544,11 +552,11 @@ export abstract class BasePackerCommandHandler {
 
         const parallelBuilds = tasks.getInput("parallelBuilds", false);
         if (parallelBuilds) {
-            const n = parseInt(parallelBuilds, 10);
-            if (isNaN(n) || n < 1) {
+            // Not parseInt(), which reads '1.5' as 1 and '2x' as 2.
+            if (!/^[1-9][0-9]*$/.test(parallelBuilds)) {
                 throw new Error(`Invalid parallelBuilds value '${parallelBuilds}': must be a positive integer`);
             }
-            tool.arg(`-parallel-builds=${n}`);
+            tool.arg(`-parallel-builds=${parallelBuilds}`);
         }
 
         const onError = tasks.getInput("onError", false);
@@ -568,12 +576,7 @@ export abstract class BasePackerCommandHandler {
         await this.applyVarArgs(tool, command.workingDirectory);
         this.applyCommandOptions(tool);
 
-        // Template path last: handleProvider() may contribute `-var` entries and
-        // Go's flag parser stops at the first non-flag argument.
-        // First, because a provider may run `packer inspect`, which reads HCP data sources.
-        await this.hcpRegistry.apply();
-        await this.handleProvider(command);
-        this.applyProviderVarArgs(tool);
+        await this.authenticate(tool, command);
         tool.arg(this.getTemplatePath());
 
         // #202: the manifest post-processor writes artifact_id entries as each
@@ -608,7 +611,9 @@ export abstract class BasePackerCommandHandler {
         const check = showDiff && !write;
         if (check) tool.arg('-check');
         if (showDiff) tool.arg('-diff');
+        // Packer writes unless told not to, or told to check.
         if (write) tool.arg('-write=true');
+        else if (!check) tool.arg('-write=false');
         if (tasks.getBoolInput("fmtRecursive", false)) {
             tool.arg('-recursive');
         }
@@ -649,12 +654,7 @@ export abstract class BasePackerCommandHandler {
 
         this.applyCommandOptions(tool);
 
-        // Template path last: handleProvider() may contribute `-var` entries and
-        // Go's flag parser stops at the first non-flag argument.
-        // First, because a provider may run `packer inspect`, which reads HCP data sources.
-        await this.hcpRegistry.apply();
-        await this.handleProvider(command);
-        this.applyProviderVarArgs(tool);
+        await this.authenticate(tool, command);
         tool.arg(this.getTemplatePath());
 
         // Non-interactive: feed the expression on stdin so the console evaluates and exits.
@@ -720,36 +720,39 @@ export abstract class BasePackerCommandHandler {
         const command = this.createBaseCommand("hcl2_upgrade");
         const tool = this.packerToolHandler.createToolRunner(command);
 
+        const templatePath = this.getTemplatePath();
         const outputFile = tasks.getInput("hclOutputFile", false);
-        let resolvedOutputFile: string | undefined;
-        if (outputFile) {
-            // Same containment guard as fixOutputFile/manifestFile (#100): packer
-            // resolves a relative -output-file against its cwd (workingDirectory),
-            // so validate before handing it through; the CLI arg itself stays
-            // relative (packer does the actual resolution against the same cwd).
-            const resolved = path.resolve(command.workingDirectory, outputFile);
-            if (!isWithinWorkingDirectory(resolved, command.workingDirectory)) {
-                throw new Error(`hclOutputFile '${outputFile}' resolves outside the working directory (${resolved}). Use a path within workingDirectory.`);
-            }
-            tool.arg(`-output-file=${outputFile}`);
-            resolvedOutputFile = resolved;
+        // Without -output-file, Packer writes next to the template (`packer hcl2_upgrade -h`).
+        const target = outputFile || `${templatePath}.pkr.hcl`;
+        // Same containment guard as fixOutputFile/manifestFile (#100): packer resolves a
+        // relative path against its cwd (workingDirectory), so validate before running it;
+        // the CLI arg itself stays relative. A template may itself be outside the working
+        // directory. Then the default output file may be too, but only in the same folder:
+        // a symlink there must not take the write elsewhere.
+        const resolved = path.resolve(command.workingDirectory, target);
+        const isContained = () => isWithinWorkingDirectory(resolved, command.workingDirectory)
+            || (!outputFile && isWithinWorkingDirectory(resolved, path.dirname(resolved)));
+        const subject = outputFile ? `hclOutputFile '${outputFile}'` : `The output file '${target}'`;
+        if (!isContained()) {
+            throw new Error(`${subject} resolves outside the working directory (${resolved}). Use a path within workingDirectory.`);
         }
+        if (outputFile) tool.arg(`-output-file=${outputFile}`);
         if (tasks.getBoolInput("withAnnotations", false)) tool.arg('-with-annotations');
 
         this.applyCommandOptions(tool);
-        tool.arg(this.getTemplatePath());
+        tool.arg(templatePath);
 
         const code = await tool.execAsync(<IExecOptions>{ cwd: command.workingDirectory });
 
         // Re-validate after packer writes the file (TOCTOU guard, #339, mirroring
         // fix()'s own post-exec re-check above): hcl2_upgrade's run is an
         // arbitrarily long window during which a symlink could be planted at
-        // `resolvedOutputFile`, which the pre-exec lexical check above cannot
+        // `resolved`, which the pre-exec check above cannot
         // itself detect. There is no write of our own to withhold here -- packer
         // has already written the file by the time execAsync resolves -- so this
         // fails the task to surface the escape rather than silently succeeding.
-        if (resolvedOutputFile && fs.existsSync(resolvedOutputFile) && !isWithinWorkingDirectory(resolvedOutputFile, command.workingDirectory)) {
-            throw new Error(`hclOutputFile '${outputFile}' resolves outside the working directory (${resolvedOutputFile}) after packer hcl2_upgrade ran.`);
+        if (!isContained()) {
+            throw new Error(`${subject} resolves outside the working directory (${resolved}) after packer hcl2_upgrade ran.`);
         }
 
         return code;
@@ -761,6 +764,10 @@ export abstract class BasePackerCommandHandler {
         const command = this.createBaseCommand(`plugins ${subCommand}`);
         const tool = this.packerToolHandler.createToolRunner(command);
 
+        // Before the arguments, because Packer stops reading options at the first of them.
+        // `plugins remove` has no options of its own and would take one for the plugin.
+        if (subCommand !== 'remove') this.applyCommandOptions(tool);
+
         if (subCommand === 'install' || subCommand === 'remove') {
             tool.arg(assertPluginSource(readUrlInput("pluginSource", true)));
             const version = tasks.getInput("pluginVersion", false);
@@ -768,8 +775,7 @@ export abstract class BasePackerCommandHandler {
         }
         // Installing downloads from the same rate-limited GitHub API as init (#580).
         if (subCommand === 'install') this.exportGithubToken();
-
-        this.applyCommandOptions(tool);
+        if (subCommand === 'remove') this.applyCommandOptions(tool);
 
         if (subCommand === 'required') {
             tool.arg(this.getTemplatePath());
@@ -792,23 +798,16 @@ export abstract class BasePackerCommandHandler {
 
         await this.applyVarArgs(tool, command.workingDirectory);
 
-        // handleProvider() runs BEFORE applyCommandOptions() here, unlike the
+        // authenticate() runs BEFORE applyCommandOptions() here, unlike the
         // other commands: `custom` has no template-path argument of its own, so
         // an operator's template path (if any) arrives inside commandOptions via
-        // tool.line(). Any `-var` the provider contributes must precede it, for
-        // the same reason the other three place it before getTemplatePath().
+        // tool.line(), and what the provider contributes must precede it.
         const target = lastArgument(`${customCommand} ${readUrlInput("commandOptions") || ''}`);
         this.credentialTemplate = target && fs.existsSync(path.resolve(command.workingDirectory || '.', target)) ? target : null;
-        // First, because a provider may run `packer inspect`, which reads HCP data sources.
-        await this.hcpRegistry.apply();
-        await this.handleProvider(command);
-        this.applyProviderVarArgs(tool);
+        await this.authenticate(tool, command);
 
         this.applyCommandOptions(tool);
 
         return tool.execAsync(<IExecOptions>{ cwd: command.workingDirectory });
     }
-
-    // --- Build output parsing ---
-
 }

@@ -1,8 +1,12 @@
 import { isSafeArtifactId } from '../src/output-variables';
 import * as assert from 'assert';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
+import tasks = require('azure-pipelines-task-lib/task');
+import ado = require('@4cloudguru/pipeline-task-ado');
+import { PackerCommandHandlerNone } from '../src/none-packer-command-handler';
 // Dependency-free pure module (no imports of its own), so importing the sibling
 // PackerInstallerV1 package's copy directly is safe and keeps its row
 // BEHAVIOURAL rather than source-level.
@@ -83,6 +87,69 @@ describe('artifactId grammar (#101)', () => {
         assert.ok(tr.stdout.includes('variable=manifestFilePath'), report(tr, 'manifestFilePath is unaffected'));
         assert.ok(!tr.stdout.includes('variable=artifactId'), report(tr, 'artifactId must not carry shell metacharacters'));
         assert.ok(tr.warningIssues.some((w) => /failed output-variable validation.*letters, digits/.test(w)), report(tr, 'the warning must name the accepted characters'));
+    });
+});
+
+describe('S2: a link that appears at the output path while Packer runs (#110, #339)', () => {
+    const t = tasks as any, a = ado as any; // eslint-disable-line @typescript-eslint/no-explicit-any -- shared modules
+    const original = { getInput: t.getInput, getBoolInput: t.getBoolInput, readUrlInput: a.readUrlInput, getBoolInputDefaultTrue: a.getBoolInputDefaultTrue };
+    let root: string, workspace: string, outside: string, inputs: Record<string, string>, runs: number;
+
+    beforeEach(() => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), 'late-link-'));
+        [workspace, outside] = ['workspace', 'outside'].map(name => path.join(root, name));
+        for (const dir of [workspace, outside]) fs.mkdirSync(dir);
+        inputs = { workingDirectory: workspace, templatePath: 'template.json' };
+        runs = 0;
+        t.getInput = (name: string) => inputs[name];
+        t.getBoolInput = () => false;
+        a.readUrlInput = (name: string) => inputs[name];
+        a.getBoolInputDefaultTrue = () => true;
+    });
+    afterEach(() => {
+        Object.assign(t, { getInput: original.getInput, getBoolInput: original.getBoolInput });
+        Object.assign(a, { readUrlInput: original.readUrlInput, getBoolInputDefaultTrue: original.getBoolInputDefaultTrue });
+        fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    /** A folder link, because Windows allows those without a special right. */
+    const link = (name: string) => fs.symlinkSync(outside, path.join(workspace, name), 'junction');
+
+    /** A handler whose Packer does `during` and prints a template. */
+    function handler(during: () => void): PackerCommandHandlerNone {
+        const result = new PackerCommandHandlerNone();
+        let print: (data: string) => void = () => undefined;
+        const tool = {
+            arg: () => tool, line: () => tool,
+            on: (_: string, listener: (data: string) => void) => { print = listener; },
+            execAsync: async () => { runs++; during(); print('{"builders": []}'); return 0; },
+        };
+        (result as any).packerToolHandler = { createToolRunner: () => tool }; // eslint-disable-line @typescript-eslint/no-explicit-any -- a stand-in for Packer
+        return result;
+    }
+
+    it('fix refuses to write', async () => {
+        inputs.fixOutputFile = 'out/fixed.json';
+        await assert.rejects(handler(() => link('out')).fix(), /after packer fix ran\. Refusing to write/);
+        assert.deepStrictEqual([runs, fs.readdirSync(outside)], [1, []]);
+    });
+
+    it('hcl2_upgrade fails', async () => {
+        inputs.hclOutputFile = 'out/template.pkr.hcl';
+        await assert.rejects(handler(() => link('out')).hcl2Upgrade(), /hclOutputFile 'out\/template\.pkr\.hcl' resolves outside .* after packer hcl2_upgrade ran/);
+        assert.strictEqual(runs, 1);
+    });
+
+    it('hcl2_upgrade without hclOutputFile fails when the default output file becomes a link, and does not start when it is one', async () => {
+        const plant = () => link('template.json.pkr.hcl');
+        await assert.rejects(handler(plant).hcl2Upgrade(), /'template\.json\.pkr\.hcl' resolves outside .* after packer hcl2_upgrade ran/);
+        await assert.rejects(handler(() => undefined).hcl2Upgrade(), /'template\.json\.pkr\.hcl' resolves outside the working directory/);
+        assert.strictEqual(runs, 1);
+    });
+
+    it('hcl2_upgrade still writes beside a template that is outside the working directory', async () => {
+        inputs.templatePath = '../outside/template.json';
+        assert.strictEqual(await handler(() => fs.writeFileSync(path.join(outside, 'template.json.pkr.hcl'), '')).hcl2Upgrade(), 0);
     });
 });
 
@@ -192,23 +259,6 @@ describe('Output-boundary defect class (S1 output variables / S2 path writes / S
         );
     });
 
-    it('S2 fixOutputFile — the containment check runs AGAIN after packer fix returns (TOCTOU, #110)', () => {
-        // The behavioural half above proves the PRE-exec check. The post-exec
-        // re-check closes the window in which a symlink could be planted at the
-        // target while packer fix runs -- a race no mock-runner scenario can
-        // reproduce, so it is pinned structurally: both calls must be present and
-        // the second must come after the exec that opens the window. Deleting
-        // either check turns this row RED.
-        const src = handlerSource();
-        const fixBody = src.slice(src.indexOf('public async fix('), src.indexOf('public async hcl2Upgrade('));
-        const checks = (fixBody.match(/isWithinWorkingDirectory\(/g) || []).length;
-        assert.strictEqual(checks, 2, `fix() must contain a pre-exec AND a post-exec containment check; found ${checks}`);
-        const execAt = fixBody.indexOf('execWithStdoutCapture(');
-        const writeAt = fixBody.indexOf('replaceFile(');
-        const secondCheckAt = fixBody.indexOf('isWithinWorkingDirectory(', fixBody.indexOf('isWithinWorkingDirectory(') + 1);
-        assert.ok(execAt < secondCheckAt && secondCheckAt < writeAt, 'the re-check must sit between the exec and the write');
-    });
-
     it('S2 -output-file (hcl2_upgrade) — a path escaping the working directory is refused', async () => {
         const tr = await runScenario('Hcl2UpgradeTraversalReject');
         assert.ok(tr.failed, report(tr, 'a traversing hclOutputFile must fail the task'));
@@ -216,23 +266,6 @@ describe('Output-boundary defect class (S1 output variables / S2 path writes / S
             tr.errorIssues.some((e) => e.includes('resolves outside the working directory')),
             report(tr, 'the containment check must be the reason for the failure')
         );
-    });
-
-    it('S2 hclOutputFile — the containment check runs AGAIN after packer hcl2_upgrade returns (TOCTOU, #339)', () => {
-        // Same class as the fix() row above: the pre-exec lexical check cannot see
-        // a symlink planted at the target while packer hcl2_upgrade runs. Unlike
-        // fix(), this handler has no write of its own to withhold -- packer writes
-        // -output-file directly -- so the re-check fails the task rather than
-        // refusing a write. Pinned structurally for the same reason as fix()'s row:
-        // no mock-runner scenario can reproduce a race between two awaits inside
-        // one synchronous call. Deleting the second check turns this row RED.
-        const src = handlerSource();
-        const hclBody = src.slice(src.indexOf('public async hcl2Upgrade('), src.indexOf('public async plugins('));
-        const checks = (hclBody.match(/isWithinWorkingDirectory\(/g) || []).length;
-        assert.strictEqual(checks, 2, `hcl2Upgrade() must contain a pre-exec AND a post-exec containment check; found ${checks}`);
-        const execAt = hclBody.indexOf('tool.execAsync(');
-        const secondCheckAt = hclBody.indexOf('isWithinWorkingDirectory(', hclBody.indexOf('isWithinWorkingDirectory(') + 1);
-        assert.ok(execAt > 0 && secondCheckAt > execAt, 'the re-check must come after the exec that opens the TOCTOU window');
     });
 
     it('S2 -var-file (variableFiles) — a path escaping the working directory is refused (#339)', async () => {

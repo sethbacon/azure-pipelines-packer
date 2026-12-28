@@ -34,8 +34,21 @@ const ROWS: Row[] = [
     // --- fmt ---
     { what: 'fmtWrite leaves out -check', inputs: { command: 'fmt', fmtWrite: 'true' }, exec: 'packer fmt -diff -write=true .' },
     { what: 'fmtWrite without fmtCheck shows no differences', inputs: { command: 'fmt', fmtWrite: 'true', fmtCheck: 'false' }, exec: 'packer fmt -write=true .' },
+    { what: 'fmt without fmtCheck and fmtWrite changes no file', inputs: { command: 'fmt', fmtCheck: 'false' }, exec: 'packer fmt -write=false .' },
     { what: 'exit code 3 from the check says the files are not formatted', inputs: { command: 'fmt' }, exec: 'packer fmt -check -diff .', code: 3, fails: 'Some files are not formatted' },
     { what: 'any other exit code is an ordinary failure', inputs: { command: 'fmt' }, exec: 'packer fmt -check -diff .', code: 1, fails: 'packer fmt failed with exit code 1' },
+    // --- options go before the arguments, where Packer stops reading them ---
+    { what: 'plugins install puts commandOptions first', inputs: { ...INSTALL, pluginVersion: '2.1.0', commandOptions: '-force' }, exec: 'packer plugins install -force github.com/hashicorp/azure 2.1.0' },
+    { what: 'plugins required puts commandOptions first', inputs: { command: 'plugins', pluginsSubCommand: 'required', commandOptions: '-x' }, exec: 'packer plugins required -x .' },
+    { what: 'plugins remove has no options, so the plugin stays first', inputs: { ...INSTALL, pluginsSubCommand: 'remove', commandOptions: '2.1.0' }, exec: 'packer plugins remove github.com/hashicorp/azure 2.1.0' },
+    // --- parallelBuilds ---
+    { what: 'parallelBuilds is passed on', inputs: { command: 'build', parallelBuilds: '12' }, exec: 'packer build -parallel-builds=12 .' },
+    ...['1.5', '2x', '0', '-1', '1e3'].map(value => (
+        { what: `parallelBuilds ${value} is refused`, inputs: { command: 'build', parallelBuilds: value }, fails: `Invalid parallelBuilds value '${value}'` })),
+    // --- a syntax check needs no credentials, but still reads the variables ---
+    { what: 'syntaxOnly signs in to neither the provider nor HCP', inputs: { command: 'validate', syntaxOnly: 'true', provider: 'aws', environmentServiceNameHCP: 'hcp', packerVariables: 'a=b' }, exec: 'packer validate -syntax-only -var a=b .' },
+    { what: 'validate without syntaxOnly does sign in to the provider', inputs: { command: 'validate', provider: 'aws' }, fails: 'An AWS service connection is required' },
+    { what: 'validate without syntaxOnly does sign in to HCP', inputs: { command: 'validate', environmentServiceNameHCP: 'hcp' }, fails: "service connection 'hcp' field 'projectId'" },
     // --- the GitHub token ---
     { what: 'plugins install gets the token', inputs: { ...INSTALL, githubToken: 'gh-token-value' }, exec: 'packer plugins install github.com/hashicorp/azure', token: true },
     { what: 'plugins install gets the token from a connection', inputs: { ...INSTALL, githubServiceConnection: 'github' }, connectionToken: 'gh-token-value', exec: 'packer plugins install github.com/hashicorp/azure', token: true },
