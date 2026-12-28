@@ -36,6 +36,7 @@ tr.registerMock('undici', { ProxyAgent: class { } });
 tr.registerMock('./gpg-verifier', { verifyGpgSignature: async () => { } });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     chmodSync: (_p: string, _m: string) => { },
     // No integrity hash was ever recorded for this cache entry.
     existsSync: (_p: string) => false,

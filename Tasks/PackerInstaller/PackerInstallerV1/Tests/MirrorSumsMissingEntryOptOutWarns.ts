@@ -35,6 +35,7 @@ tr.registerMock('./gpg-verifier', {
 });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     chmodSync: (_p: string, _m: string) => { },
     readFileSync: (_p: string) => Buffer.from('fake-zip-content')
 });

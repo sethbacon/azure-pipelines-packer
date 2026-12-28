@@ -299,6 +299,7 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
         }
 
         const packerUnzippedPath = await tools.extractZip(zipPath);
+        removeOtherFiles(packerUnzippedPath);
         cachedToolPath = await tools.cacheDir(packerUnzippedPath, packerToolName, version);
     } else {
         tasks.setVariable('packerDownloadedFrom', 'cache');
@@ -319,7 +320,7 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
     //
     //   1. Offline: compare the cached binary against the hash recorded when it was
     //      first downloaded AND verified. No network, so air-gapped reuse still works.
-    //      Trust-boundary note: the sidecar lives beside the binary it protects (see
+    //      Trust-boundary note: the record lives in the same tool cache as the binary (see
     //      verifyCachedBinaryHash), so this layer is corruption/cross-job-policy-mixing
     //      detection, not a defense against an attacker who can already write to the
     //      agent's tool cache.
@@ -348,9 +349,13 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
                 forceReverify ? 'forced' : !recordVerified ? 'unmarked' : 'weaker-policy',
             );
         }
-    } else if (verified) {
-        recordCacheTrust(packerPath, signed, getSourceId(downloadSource));
-        recordCachedBinaryHash(packerPath);
+    } else {
+        // A record can outlive the folder it describes, if only the folder was deleted.
+        removeCacheRecords(packerPath);
+        if (verified) {
+            recordCacheTrust(packerPath, signed, getSourceId(downloadSource));
+            recordCachedBinaryHash(packerPath);
+        }
     }
 
     tasks.setVariable('packerLocation', packerPath);
@@ -711,8 +716,45 @@ export async function verifySha256(filePath: string, expectedHash: string): Prom
     tasks.debug(`SHA256 verification passed: ${actualHash}`);
 }
 
+/** The licence, which has to stay with the binary, is the only other file worth caching. */
+const LICENCE_FILE_PATTERN = /^licen[cs]e(\.(txt|md))?$/i;
+
+/** The records that installer versions up to 1.7.1 kept inside the cached folder. */
+const OLD_CACHE_RECORD_PATTERN = /^packer(\.exe)?\.(sha256|trust\.json)(\..+\.tmp)?$/;
+
+/**
+ * Deletes everything in `folder` except the Packer executable and its licence, and returns
+ * the names. The whole folder goes on PATH, but only the executable is ever verified, so
+ * any other file an archive brought along would be run unchecked (#623).
+ */
+function removeOtherFiles(folder: string): string[] {
+    const others = fs.readdirSync(folder)
+        .filter(name => name !== packerToolName + getExecutableExtension() && !LICENCE_FILE_PATTERN.test(name));
+    for (const name of others) {
+        fs.rmSync(path.join(folder, name), { recursive: true, force: true });
+    }
+    return others;
+}
+
+/**
+ * The records are kept next to the cached folder (`x64.packer.sha256` beside `x64`), not in
+ * it. Versions up to 1.7.1 copied the whole archive into the folder and kept their records
+ * there, so an archive could supply the records itself (#624). Those are no longer read:
+ * such an entry counts as unmarked, and its next use verifies it again.
+ */
+function getCacheRecordPath(packerPath: string, extension: string): string {
+    return `${path.dirname(packerPath)}.${path.basename(packerPath)}.${extension}`;
+}
+
 export function getCacheHashSidecarPath(packerPath: string): string {
-    return `${packerPath}.sha256`;
+    return getCacheRecordPath(packerPath, 'sha256');
+}
+
+/** Best effort: a record that stays can only ever vouch for the exact bytes it names. */
+function removeCacheRecords(packerPath: string): void {
+    for (const record of [getCacheHashSidecarPath(packerPath), getCacheTrustSidecarPath(packerPath)]) {
+        try { fs.unlinkSync(record); } catch { /* usually there is none */ }
+    }
 }
 
 /**
@@ -720,8 +762,8 @@ export function getCacheHashSidecarPath(packerPath: string): string {
  * cheaply (no network) detect CORRUPTION of the agent's tool cache (#136). The hash says
  * nothing about HOW the binary was verified; recordCacheTrust stores that.
  *
- * Trust-boundary note (#136 reopen, 2026-08-25): the sidecar lives beside the binary
- * it protects, so an attacker who can rewrite the cached binary under the agent
+ * Trust-boundary note (#136 reopen, 2026-08-25): the sidecar lives in the same tool
+ * cache as the binary it protects, so an attacker who can rewrite the cached binary under the agent
  * account can rewrite the sidecar to match -- this is defense-in-depth against
  * corruption, NOT a defense against an
  * attacker who already has write access to the agent's tool cache (who effectively
@@ -751,7 +793,7 @@ export function recordCachedBinaryHash(packerPath: string): void {
 }
 
 export function getCacheTrustSidecarPath(packerPath: string): string {
-    return `${packerPath}.trust.json`;
+    return getCacheRecordPath(packerPath, 'trust.json');
 }
 
 /**
@@ -770,8 +812,7 @@ function getSourceId(downloadSource: string): string {
 
 /**
  * Reads the trust record, or undefined when there is none, it is malformed, or it
- * describes a different binary than the recorded hash. A separate file from the hash
- * so that older installer versions sharing the agent can still read theirs.
+ * describes a different binary than the recorded hash.
  */
 export function readCacheTrust(packerPath: string): CacheTrust | undefined {
     try {
@@ -922,7 +963,8 @@ function sourceVerificationDisabled(downloadSource: string): boolean {
  *    fails verification or is withheld, an answer that cannot be used (a login page, a
  *    malformed checksum, a version that is no longer published), a refused host (#334).
  *  - Cached binary differs from the freshly verified release: fail closed.
- *  - Match: record the hash so future cache hits verify offline.
+ *  - Match: delete what else is in the folder, because the match covers only the
+ *    executable, and record the hash so future cache hits verify offline.
  */
 async function reverifyUnmarkedCacheEntry(
     toolLabel: string,
@@ -972,6 +1014,10 @@ async function reverifyUnmarkedCacheEntry(
     const cachedHash = crypto.createHash('sha256').update(fs.readFileSync(cachedPackerPath)).digest('hex').toLowerCase();
     if (freshHash !== cachedHash) {
         throw new Error(tasks.loc("CachedToolReverificationMismatch", toolLabel, freshHash, cachedHash));
+    }
+    const removed = removeOtherFiles(path.dirname(cachedPackerPath)).filter(name => !OLD_CACHE_RECORD_PATTERN.test(name));
+    if (removed.length > 0) {
+        tasks.warning(tasks.loc("CachedToolOtherFilesRemoved", toolLabel, removed.map(name => JSON.stringify(name)).join(', ')));
     }
     recordCacheTrust(cachedPackerPath, signed, sourceId);
     recordCachedBinaryHash(cachedPackerPath);
