@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.1](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.7.0...v1.7.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **installer:** fail a cache re-check when the source gives an unusable answer ([#612](https://github.com/sethbacon/azure-pipelines-packer/issues/612)) ([fb08153](https://github.com/sethbacon/azure-pipelines-packer/commit/fb08153ceb8be47a510f3c12eb52a168b594d720))
+* **installer:** use a cached Packer from a registry while offline ([#615](https://github.com/sethbacon/azure-pipelines-packer/issues/615)) ([7d67e72](https://github.com/sethbacon/azure-pipelines-packer/commit/7d67e726639ba2df18d11717a1c1d541d8f5f66a))
+
+
+### Documentation
+
+* add complete HCP Packer pipelines and correct outdated guidance ([#616](https://github.com/sethbacon/azure-pipelines-packer/issues/616)) ([33f6a5d](https://github.com/sethbacon/azure-pipelines-packer/commit/33f6a5d6f782bf7a453046102b4610f5adbb0147))
+
 ## [1.7.0](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.6.12...v1.7.0) (2026-12-28)
 
 
