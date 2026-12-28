@@ -4,7 +4,7 @@ An Azure DevOps extension that installs [HashiCorp Packer](https://www.packer.io
 
 This extension is modelled on, and a sibling of, [azure-pipelines-terraform](https://github.com/sethbacon/azure-pipelines-terraform). It shares that project's architecture: a flexible tool installer (HashiCorp / private registry / custom mirror) and a command task with per-provider authentication handlers.
 
-> **Trademark.** "Packer" is a trademark of HashiCorp. This is an independent, community-built extension. The name "Pipeline Tasks for Packer" describes the extension's function (nominative fair use) and does not imply official HashiCorp affiliation.
+> **Trademark.** "Packer" and the Packer logo are trademarks of HashiCorp. This is an independent, community-built extension. The name "Pipeline Tasks for Packer" describes the extension's function (nominative fair use) and does not imply official HashiCorp affiliation.
 
 ## Tasks
 
