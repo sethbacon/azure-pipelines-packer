@@ -102,6 +102,10 @@ To allow more time, set the `PROCESS_SIGINT_TIMEOUT` pipeline variable to a numb
 
 If the log says that Packer had not finished stopping, look for resources with a `packer` or `pkr` prefix in the cloud account.
 
+## A logging command printed by a script in the template has no effect
+
+The agent acts on any `##vso[...]` text in a task's output, including text that comes from the machine being built. To stop that text from setting this task's output variables, the task changes the marker to `##_vso[...]` in everything Packer prints, so the agent shows it as ordinary text. Only `##vso[task.setsecret]` still works, so that a script can mask a value. To log an issue or set a variable, use a later script step.
+
 ## `artifactId` output variable is empty
 
 `artifactId` is only set when `manifestFile` points at the output of a [`manifest` post-processor](https://developer.hashicorp.com/packer/docs/post-processors/manifest) in your template. Add the post-processor and set `manifestFile` to its `output` path.
