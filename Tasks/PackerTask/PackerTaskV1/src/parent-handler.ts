@@ -16,8 +16,7 @@ export class ParentCommandHandler {
         try {
             return await handler.executeCommand(command);
         } finally {
-            handler.cleanupTempFiles();
-            EnvironmentVariableHelper.clearTrackedVariables();
+            this.emergencyCleanup();
             this.activeHandler = null;
         }
     }
@@ -27,13 +26,16 @@ export class ParentCommandHandler {
         return this.activeHandler?.interruptRunningCommand();
     }
 
+    /**
+     * Files first, as removing them may depend on the variables; the variables whatever
+     * happens. clearTrackedVariables() is keyed on global tracked-variable state, not the
+     * active handler, so it is always safe to call.
+     */
     public emergencyCleanup(): void {
-        // clearTrackedVariables() is keyed on global tracked-variable state, not
-        // the active handler, so it is always safe to call. Only temp-file
-        // cleanup needs a handler instance.
-        EnvironmentVariableHelper.clearTrackedVariables();
-        if (this.activeHandler) {
-            this.activeHandler.cleanupTempFiles();
+        try {
+            this.activeHandler?.cleanupTempFiles();
+        } finally {
+            EnvironmentVariableHelper.clearTrackedVariables();
         }
     }
 

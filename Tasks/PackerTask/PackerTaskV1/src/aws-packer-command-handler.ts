@@ -32,6 +32,7 @@ const AWS_STATIC_CREDENTIAL_ENV = [
     'AWS_SECRET_KEY',
     'AWS_SESSION_TOKEN',
     'AWS_PROFILE',
+    'AWS_DEFAULT_PROFILE',
     'AWS_SHARED_CREDENTIALS_FILE',
 ] as const;
 
@@ -41,6 +42,7 @@ const AWS_FEDERATED_CREDENTIAL_ENV = [
     'AWS_ROLE_ARN',
     'AWS_SESSION_TOKEN',
     'AWS_PROFILE',
+    'AWS_DEFAULT_PROFILE',
     'AWS_SHARED_CREDENTIALS_FILE',
 ] as const;
 
@@ -58,6 +60,16 @@ const AWS_STS_ENDPOINT_ENV = 'AWS_ENDPOINT_URL_STS';
  * AWS_ENDPOINT_URL is how a local AWS emulator is normally selected there.
  */
 const AWS_ENDPOINT_ENV = 'AWS_ENDPOINT_URL';
+
+/**
+ * A config file can set the same two addresses. Clearing this name leaves the SDK with the
+ * default file, ~/.aws/config, which can set them as well, so the WIF branch also tells the
+ * SDK to ignore addresses that come from the environment or a config file. It has no setting
+ * for STS alone: an address for another service, such as AWS_ENDPOINT_URL_EC2, is ignored
+ * too. The static branch leaves both alone, for the reason given above.
+ */
+const AWS_CONFIG_FILE_ENV = 'AWS_CONFIG_FILE';
+const AWS_IGNORE_ENDPOINTS_ENV = 'AWS_IGNORE_CONFIGURED_ENDPOINT_URLS';
 
 /**
  * Injects AWS credentials for the packer-plugin-amazon builders. Static
@@ -127,7 +139,12 @@ export class PackerCommandHandlerAWS extends BasePackerCommandHandler {
         // Clear the static keys FIRST: the SDK matches them before the
         // web-identity token file, so leaving an inherited pair in place would
         // silently discard the assertion just written above (#187).
-        neutralizeEnvironmentVariables([...AWS_STATIC_CREDENTIAL_ENV, AWS_ENDPOINT_ENV, AWS_STS_ENDPOINT_ENV], "AWS Workload Identity Federation");
+        neutralizeEnvironmentVariables([...AWS_STATIC_CREDENTIAL_ENV, AWS_CONFIG_FILE_ENV, AWS_ENDPOINT_ENV, AWS_STS_ENDPOINT_ENV], "AWS Workload Identity Federation");
+        const ignored = Object.keys(process.env).filter(name => /^AWS_ENDPOINT_URL_/i.test(name));
+        if (ignored.length > 0) {
+            tasks.warning(`The AWS SDK will ignore ${ignored.join(', ')}, set on the agent: with Workload Identity Federation, service addresses from the environment and from AWS config files are not used. Set the address in the template instead, for example with custom_endpoint_ec2.`);
+        }
+        EnvironmentVariableHelper.setEnvironmentVariable(AWS_IGNORE_ENDPOINTS_ENV, "true", false, true);
 
         EnvironmentVariableHelper.setEnvironmentVariable("AWS_ROLE_ARN", roleArn, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable("AWS_WEB_IDENTITY_TOKEN_FILE", tokenFilePath, false, true);

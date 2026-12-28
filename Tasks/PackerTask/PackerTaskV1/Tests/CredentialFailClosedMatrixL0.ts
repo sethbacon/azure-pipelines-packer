@@ -16,6 +16,7 @@ import { PackerCommandHandlerNone } from '../src/none-packer-command-handler';
 import { BasePackerCommandHandler } from '../src/base-packer-command-handler';
 import { PackerAuthorizationCommandInitializer } from '../src/packer-commands';
 import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
+import { applyPassthroughEnvironmentVariables } from '../src/environment-variable-policy';
 
 /**
  * THE CLASS TEST for the provider-auth fail-open defect class
@@ -296,6 +297,20 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
         }
     }
 
+    /** As run(), but returns the warnings instead of silencing them. */
+    async function runCapturingWarnings(handler: string, fixture: Fixture): Promise<string[]> {
+        const warnings: string[] = [];
+        const impl = makeHandler(handler);
+        install(fixture);
+        t.warning = (message: string) => { warnings.push(message); };
+        try {
+            await impl.handleProvider(new PackerAuthorizationCommandInitializer('build', '', fixture.serviceConnection ?? ''));
+        } finally {
+            impl.cleanupTempFiles();
+        }
+        return warnings;
+    }
+
     async function run(handler: string, fixture: Fixture): Promise<BasePackerCommandHandler> {
         const impl = makeHandler(handler);
         install(fixture);
@@ -525,6 +540,52 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
         assert.strictEqual(process.env['ENDPOINT_DATA_OCI_PRIVATEKEY'], undefined);
     });
 
+    it('removes a stored OCI key from the environment when the connection also has the new one, which is used', async () => {
+        const fixture = clone(COMPLETE['oci.static']);
+        fixture.auth = { ...fixture.auth, privateKey: REAL_PEM as string };
+        fixture.data!.privateKey = 'legacy-key-material';
+        await run('oci', fixture);
+        assert.strictEqual(process.env['ENDPOINT_DATA_OCI_PRIVATEKEY'], undefined);
+    });
+
+    it('removes a stored OCI key before a command that does not sign in, and still uses it for one that does', async () => {
+        const fixture = clone(COMPLETE['oci.static']);
+        fixture.inputs = { ...fixture.inputs, environmentServiceNameOCI: 'OCI' };
+        install(fixture);
+        const impl = makeHandler('oci');
+        const seen: (string | undefined)[] = [];
+        for (const command of ['fmt', 'build'] as const) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- replaces the command itself
+            (impl as any)[command] = async () => { seen.push(process.env['ENDPOINT_DATA_OCI_PRIVATEKEY']); return 0; };
+        }
+        assert.ok(process.env['ENDPOINT_DATA_OCI_PRIVATEKEY'], 'the fixture must deliver the key the old way');
+        await impl.executeCommand('fmt');
+        await impl.executeCommand('build');
+        assert.deepStrictEqual(seen, [undefined, undefined]);
+        try {
+            await impl.handleProvider(new PackerAuthorizationCommandInitializer('build', '', 'OCI'));
+            assert.ok(fs.readFileSync(process.env['PKR_VAR_oci_key_file']!, 'utf8').includes('BEGIN PRIVATE KEY'));
+        } finally {
+            impl.cleanupTempFiles();
+        }
+    });
+
+    it('warns when a template never uses the OCI session token', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oci-wif-'));
+        try {
+            const template = path.join(dir, 't.pkr.hcl');
+            fs.writeFileSync(template, 'variable "oci_access_cfg_file" {}\nsource "oracle-oci" "a" {}\n');
+            const fixture = clone(COMPLETE['oci.WorkloadIdentityFederation']);
+            fixture.inputs!.templatePath = dir;
+            const unused = await runCapturingWarnings('oci', fixture);
+            assert.ok(unused.length === 1 && unused[0].includes('never refers to var.oci_access_cfg_file'), unused.join('\n'));
+            fs.appendFileSync(template, 'locals { f = var.oci_access_cfg_file }\n');
+            assert.deepStrictEqual(await runCapturingWarnings('oci', fixture), []);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('uses a different access_cfg_file path under the agent temp directory for each run', async () => {
         const seen = new Set<string>();
         for (let i = 0; i < 2; i++) {
@@ -603,11 +664,11 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
     const NEUTRALIZE_ROWS: Array<{ site: string; handler: string; base: string; competing: string[] }> = [
         {
             site: 'aws.WorkloadIdentityFederation.competing-credential-env', handler: 'aws', base: 'aws.WorkloadIdentityFederation',
-            competing: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'AWS_SESSION_TOKEN', 'AWS_PROFILE', 'AWS_SHARED_CREDENTIALS_FILE'],
+            competing: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'AWS_SESSION_TOKEN', 'AWS_PROFILE', 'AWS_DEFAULT_PROFILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AWS_CONFIG_FILE'],
         },
         {
             site: 'aws.static.competing-credential-env', handler: 'aws', base: 'aws.static',
-            competing: ['AWS_WEB_IDENTITY_TOKEN_FILE', 'AWS_ROLE_ARN', 'AWS_SESSION_TOKEN'],
+            competing: ['AWS_WEB_IDENTITY_TOKEN_FILE', 'AWS_ROLE_ARN', 'AWS_SESSION_TOKEN', 'AWS_PROFILE', 'AWS_DEFAULT_PROFILE', 'AWS_SHARED_CREDENTIALS_FILE'],
         },
         {
             // packer-plugin-azure's UseMSI() only holds while these are ALL unset.
@@ -677,6 +738,58 @@ describe('credential fail-closed matrix (handler x auth-branch x required-field)
             }
         });
     }
+
+    // Every variable that aws-sdk-go-v2 reads (config/env_config.go, v1.30.3). A name that
+    // 'environmentVariables' may not set because it selects an identity must not reach
+    // Packer from the agent either, unless it is listed as kept, with the reason.
+    const AWS_SDK_ENV = [
+        'AWS_ACCESS_KEY', 'AWS_ACCESS_KEY_ID', 'AWS_ACCOUNT_ID', 'AWS_ACCOUNT_ID_ENDPOINT_MODE', 'AWS_AUTH_SCHEME_PREFERENCE', 'AWS_CA_BUNDLE',
+        'AWS_CONFIG_FILE', 'AWS_CONTAINER_AUTHORIZATION_TOKEN', 'AWS_CONTAINER_CREDENTIALS_FULL_URI', 'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+        'AWS_DEFAULT_PROFILE', 'AWS_DEFAULT_REGION', 'AWS_DEFAULTS_MODE', 'AWS_EC2_METADATA_DISABLED', 'AWS_EC2_METADATA_SERVICE_ENDPOINT',
+        'AWS_ENDPOINT_URL', 'AWS_ENDPOINT_URL_STS', 'AWS_IGNORE_CONFIGURED_ENDPOINT_URLS', 'AWS_PROFILE', 'AWS_REGION', 'AWS_ROLE_ARN',
+        'AWS_ROLE_SESSION_NAME', 'AWS_SECRET_ACCESS_KEY', 'AWS_SECRET_KEY', 'AWS_SESSION_TOKEN', 'AWS_SHARED_CREDENTIALS_FILE',
+        'AWS_USE_FIPS_ENDPOINT', 'AWS_WEB_IDENTITY_TOKEN_FILE',
+    ];
+    const KEPT_AWS_ENV: Record<string, Record<string, string>> = {
+        'aws.WorkloadIdentityFederation': {},
+        'aws.static': {
+            AWS_ACCESS_KEY: 'read only when AWS_ACCESS_KEY_ID is not set, and this branch sets it',
+            AWS_SECRET_KEY: 'read only when AWS_SECRET_ACCESS_KEY is not set, and this branch sets it',
+            AWS_CONFIG_FILE: 'how a local AWS emulator is selected; the keys injected here come before anything in the file',
+            AWS_ENDPOINT_URL: 'the same, and only signed requests are sent there',
+            AWS_ROLE_SESSION_NAME: 'has no effect without a role',
+        },
+    };
+    for (const [branch, kept] of Object.entries(KEPT_AWS_ENV)) {
+        it(`no AWS name that the passthrough refuses survives from the agent: ${branch}`, async () => {
+            const refused = AWS_SDK_ENV.filter(name => {
+                install({ inputs: { environmentVariables: `${name}=x` } });
+                try { applyPassthroughEnvironmentVariables(); } catch { return true; }
+                EnvironmentVariableHelper.clearTrackedVariables();
+                return false;
+            });
+            assert.ok(refused.length >= 14, `the policy refuses only ${refused.join(', ')}`);
+            const fixture = clone(COMPLETE[branch]);
+            fixture.env = Object.fromEntries(refused.map(name => [name, 'inherited-from-agent']));
+            await run('aws', fixture);
+            assert.deepStrictEqual(refused.filter(name => process.env[name] === 'inherited-from-agent').sort(), Object.keys(kept).sort());
+        });
+    }
+
+    it('makes the AWS SDK ignore service addresses in ~/.aws/config on the WIF branch only', async () => {
+        const fixture = clone(COMPLETE['aws.WorkloadIdentityFederation']);
+        fixture.env = { AWS_ENDPOINT_URL_EC2: 'https://ec2.example.net', AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: 'false' };
+        const warnings = await runCapturingWarnings('aws', fixture);
+        assert.strictEqual(process.env['AWS_IGNORE_CONFIGURED_ENDPOINT_URLS'], 'true');
+        assert.ok(warnings.some(w => w.includes('will ignore AWS_ENDPOINT_URL_EC2,')), warnings.join('\n'));
+
+        delete process.env['AWS_ENDPOINT_URL_EC2'];
+        assert.deepStrictEqual(await runCapturingWarnings('aws', clone(COMPLETE['aws.WorkloadIdentityFederation'])), []);
+
+        EnvironmentVariableHelper.clearTrackedVariables();
+        await run('aws', clone(COMPLETE['aws.static']));
+        assert.strictEqual(process.env['AWS_IGNORE_CONFIGURED_ENDPOINT_URLS'], undefined);
+    });
 
     // --- OCI access_cfg_file PIN (#333) --------------------------------------
     // Defense in depth, not a fail-closed guard: the plugin falls back to a config

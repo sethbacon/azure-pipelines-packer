@@ -137,6 +137,24 @@ const OCI_PASS_PHRASE_ENV = 'PKR_VAR_oci_pass_phrase';
 export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
     protected readonly serviceInputName = 'environmentServiceNameOCI';
 
+    private legacyPrivateKey: string | undefined;
+
+    /** Every command, not only the ones that sign in: a Packer process inherits the environment. */
+    public async executeCommand(command: string): Promise<number> {
+        const serviceName = tasks.getInput(this.serviceInputName, false);
+        if (serviceName) this.takeLegacyPrivateKey(serviceName);
+        return super.executeCommand(command);
+    }
+
+    /**
+     * A connection made before the key moved under the auth scheme delivers it as
+     * ENDPOINT_DATA_*, which the agent does not mask and Packer would inherit in clear (#577).
+     * Masks it, removes it from the environment and keeps it for the API-key branch.
+     */
+    private takeLegacyPrivateKey(serviceName: string): void {
+        this.legacyPrivateKey = readSecretEndpointDataParameter(serviceName, "privateKey") ?? this.legacyPrivateKey;
+    }
+
     private writeKeyFile(privateKey: string): string {
         // Mask the raw value LINE-WISE first. setSecret rejects multi-line input
         // (LIB_MultilineSecret): the UI passwordbox strips newlines on paste, but
@@ -206,10 +224,14 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
         // for an empty service connection id.
         const wifServiceName = requireServiceConnection(command.serviceProviderName, 'OCI', 'environmentServiceNameOCI', 'for Workload Identity Federation');
 
-        // Called for its effect: a connection made before the key moved under the auth
-        // scheme still delivers it as ENDPOINT_DATA_*, which Packer would inherit in
-        // clear. This masks and removes it, although this branch never uses it (#577).
-        readSecretEndpointDataParameter(wifServiceName, "privateKey");
+        // Removed, although this branch never uses it.
+        this.takeLegacyPrivateKey(wifServiceName);
+
+        // Packer refuses the run when the variable is not declared (see above). Declared but
+        // not used is accepted, and the plugin then reads the agent's own ~/.oci/config.
+        if (!this.templateMayReferTo('oci_access_cfg_file')) {
+            tasks.warning("The template never refers to var.oci_access_cfg_file, so the session token this task gets from Oracle is not used and the build may authenticate with the agent's own ~/.oci/config instead of the service connection. Set access_cfg_file = var.oci_access_cfg_file in the oracle-oci source.");
+        }
 
         const oidcToken = await generateIdToken(wifServiceName);
         tasks.setSecret(oidcToken);
@@ -282,9 +304,10 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
         // tasks.getEndpointDataParameter (#185/#195).
         //
         // Connections created before that change still carry the value as endpoint
-        // data, so the read falls back to the hardened readSecretEndpointDataParameter
-        // rather than failing. Fails closed on an absent/empty key either way (#199).
-        const rawPrivateKey = requireSecretField(serviceName, "privateKey", { source: 'auth-migrating-from-data' });
+        // data, which is taken out of the environment even when it is not needed.
+        // Fails closed on an absent/empty key either way (#199).
+        this.takeLegacyPrivateKey(serviceName);
+        const rawPrivateKey = requireSecretField(serviceName, "privateKey", { fallback: this.legacyPrivateKey });
         const keyFilePath = this.writeKeyFile(rawPrivateKey);
 
         // The strict per-field grammars this handler pioneered now live in the

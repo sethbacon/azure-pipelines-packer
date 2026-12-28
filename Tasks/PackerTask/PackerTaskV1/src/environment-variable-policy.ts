@@ -72,7 +72,7 @@ const SECRET_SHAPED_KEY_PATTERN = /TOKEN|SECRET|PASSWORD|KEY/i;
  * `aws_access_key_id` there IS `AWS_ACCESS_KEY_ID`.
  */
 const IDENTITY_SELECTING_ENV_PATTERNS = [
-    /^AWS_(ACCESS_KEY(_ID)?|SECRET(_ACCESS)?_KEY|SESSION_TOKEN|PROFILE|SHARED_CREDENTIALS_FILE|WEB_IDENTITY_TOKEN_FILE|ROLE_ARN|ROLE_SESSION_NAME)$/i,
+    /^AWS_(ACCESS_KEY(_ID)?|SECRET(_ACCESS)?_KEY|SESSION_TOKEN|(DEFAULT_)?PROFILE|SHARED_CREDENTIALS_FILE|WEB_IDENTITY_TOKEN_FILE|ROLE_ARN|ROLE_SESSION_NAME)$/i,
     // Where the SDK sends its requests, STS included: on the WIF branch that is where
     // the raw OIDC token is posted (#571). AWS_CONFIG_FILE can set the same endpoints,
     // and select a role or an external credential process besides.
@@ -115,6 +115,20 @@ const PROTECTED_ENV_PATTERNS = [
     /^(LD|DYLD)_/i,
 ];
 
+/**
+ * The home folder. The cloud SDKs look there for credentials when they are given none
+ * (~/.aws, ~/.oci, ~/.config/gcloud or %APPDATA%\gcloud, ~/.config/hcp), and the HCP SDK saves
+ * its access token there, which this task has to find again to remove it.
+ */
+const HOME_ENV_PATTERN = /^(HOME|USERPROFILE|APPDATA)$/i;
+
+/**
+ * Accepted, because each has an ordinary use, such as a private certificate authority or a
+ * plugin folder per job. But they decide which plugins Packer runs and which servers it
+ * trusts while it holds the credentials, so the log says that they are set.
+ */
+const TRUST_ENV_PATTERN = /^(PACKER_(PLUGIN_PATH|CONFIG|CONFIG_DIR)|XDG_CONFIG_HOME|SSL_CERT_(FILE|DIR))$/i;
+
 /** `-` and `.` are allowed because Packer variable names can contain dashes (`PKR_VAR_my-name`). */
 const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 
@@ -148,6 +162,12 @@ export function applyPassthroughEnvironmentVariables(): void {
         }
         if (PROTECTED_ENV_PATTERNS.some((p) => p.test(key))) {
             throw new Error(`'environmentVariables' sets '${key}', which belongs to the pipeline agent or changes how processes run. Setting it here could redirect this job's access token or its credential files. Remove '${key}' from 'environmentVariables'; if the agent itself needs this setting, configure it on the agent.`);
+        }
+        if (HOME_ENV_PATTERN.test(key)) {
+            throw new Error(`'environmentVariables' sets '${key}'. Cloud SDKs look for credentials in the home folder, so another one can change the identity a build uses. Remove '${key}' from 'environmentVariables'. To give Packer its own folder for plugins and settings, set PACKER_CONFIG_DIR or PACKER_PLUGIN_PATH; to change the home folder, set it on the agent.`);
+        }
+        if (TRUST_ENV_PATTERN.test(key)) {
+            tasks.warning(`'environmentVariables' sets '${key}', which decides which plugins Packer runs or which certificates it trusts. Packer has this step's credentials while it runs, so point it only at a location that untrusted code cannot change.`);
         }
         if (MANAGED_ENV_PATTERNS.some((p) => p.test(key))) {
             // Deliberately NOT promising an overwrite: the previous wording
