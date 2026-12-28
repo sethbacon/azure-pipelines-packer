@@ -42,7 +42,8 @@ tr.registerMock('azure-pipelines-tool-lib/tool', {
 const mockTool = (mtr as any).ToolRunner.prototype;
 const exec = mockTool.exec;
 mockTool.exec = function (options: { env?: NodeJS.ProcessEnv }) {
-    console.log(`EntryPoint test: CHECKPOINT_DISABLE=${options.env?.CHECKPOINT_DISABLE} PATH kept=${options.env?.PATH === process.env.PATH}`);
+    const kept = Object.entries(process.env).every(([name, value]) => options.env?.[name] === value);
+    console.log(`EntryPoint test: CHECKPOINT_DISABLE=${options.env?.CHECKPOINT_DISABLE} rest kept=${kept}`);
     return exec.call(this, options);
 };
 

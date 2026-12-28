@@ -139,7 +139,7 @@ describe('PackerInstaller Test Suite', function () {
                 'src/index.ts must run the post-install `packer version` verification. stdout: ' + tr.stdout
             );
             assert.ok(
-                tr.stdout.includes('EntryPoint test: CHECKPOINT_DISABLE=1 PATH kept=true'),
+                tr.stdout.includes('EntryPoint test: CHECKPOINT_DISABLE=1 rest kept=true'),
                 '`packer version` must not contact HashiCorp. stdout: ' + tr.stdout
             );
             assert.ok(
