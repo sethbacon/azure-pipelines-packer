@@ -1,4 +1,5 @@
 import tmrm = require('azure-pipelines-task-lib/mock-run');
+import crypto = require('crypto');
 import path = require('path');
 import semver = require('semver');
 
@@ -17,12 +18,19 @@ export interface Scenario {
     /** How a cached binary was verified; absent means nothing is cached. */
     cached?: { signed: boolean; sources: string[] };
     offline?: boolean;
+    /** Every request ends in this error of the shared client. */
+    httpError?: { message: string; retryable: boolean };
+    /** The checksum the registry gives. */
+    sha256?: string;
+    /** Served as the signature file, to the real verifier. */
+    signatureFile?: string;
 }
 
 type Authorize = ((hostname: string) => Promise<void>) | undefined;
 
 const scenario = JSON.parse(process.env.SCENARIO!) as Scenario;
-const HASH = 'c'.repeat(64);
+// Every file is 'packer' here, so this is the hash of the archive, the cached binary and the new one.
+const HASH = crypto.createHash('sha256').update('packer').digest('hex');
 const SUMS = `${HASH}  packer_1.12.0_linux_amd64.zip\n`;
 
 const tr = new tmrm.TaskMockRunner(path.join(__dirname, 'RunInstaller.js'));
@@ -45,21 +53,29 @@ async function request(kind: string, url: string, authorize: Authorize): Promise
     await authorize?.(new URL(url).hostname);
     console.log(`${kind}:${url}`);
     if (scenario.offline) throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect refused'), { code: 'ECONNREFUSED' }) });
+    if (scenario.httpError) {
+        // Loaded here and not at the top: loaded before the mocks, the package keeps the real dns.
+        const { HttpError } = await import('@4cloudguru/pipeline-task-core');
+        throw new HttpError(scenario.httpError.message, scenario.httpError.retryable);
+    }
 }
 tr.registerMock('./http-client', {
     fetchJson: async (url: string) => {
         await request('JSON', url, undefined);
         if (url.startsWith('https://checkpoint-api.hashicorp.com/')) return { current_version: scenario.checkpoint };
         if (url.endsWith('/versions/latest')) return { version: scenario.latest };
-        return { download_url: scenario.downloadUrl, sha256: HASH };
+        return { download_url: scenario.downloadUrl, sha256: scenario.sha256 ?? HASH };
     },
     fetchText: async (url: string) => { await request('TEXT', url, undefined); return SUMS; },
     fetchTextAllow404: async (url: string) => { await request('TEXT', url, undefined); return SUMS; },
+    fetchBufferAllow404: async (url: string) => { await request('SIGNATURE', url, undefined); return Buffer.from(scenario.signatureFile!); },
     downloadToFile: async (url: string, _to: string, _ms: number, authorize: Authorize) => request('DOWNLOADED', url, authorize),
 });
-tr.registerMock('./gpg-verifier', {
-    verifyGpgSignature: async () => { console.log('GPG_CHECKED'); return true; },
-});
+if (scenario.signatureFile === undefined) {
+    tr.registerMock('./gpg-verifier', {
+        verifyGpgSignature: async () => { console.log('GPG_CHECKED'); return true; },
+    });
+}
 tr.registerMock('fs', {
     chmodSync: () => { },
     statSync: () => ({ size: 100 }),
@@ -72,13 +88,6 @@ tr.registerMock('fs', {
     writeFileSync: () => { },
     renameSync: () => { },
     unlinkSync: () => { },
-});
-tr.registerMock('crypto', {
-    randomUUID: () => 'test-uuid',
-    createHash: () => {
-        const hash = { update: () => hash, digest: () => HASH };
-        return hash;
-    },
 });
 tr.registerMock('azure-pipelines-tool-lib/tool', {
     findLocalTool: () => (scenario.cached ? '/tmp/packer-cached' : null),

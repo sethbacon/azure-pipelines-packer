@@ -72,8 +72,10 @@ trust gap in two layers:
    sidecar (cached by an older installer version, or by a job that ran with verification disabled),
    or one that was verified under weaker rules than the current job's, is re-downloaded
    through the same source/verification path a fresh install would use, and the cached binary must
-   byte-match the freshly verified release. A mismatch or a signature/checksum verification failure
-   **fails closed**; if the source is merely unreachable (offline/air-gapped agents), the install
+   byte-match the freshly verified release. A mismatch, a signature/checksum verification failure,
+   or any other answer that cannot be used (a login page, a malformed checksum, HTTP 403 or 404)
+   **fails closed**; only if the source is unreachable (network, DNS or TLS failure, timeout, HTTP
+   5xx or 429, as on offline/air-gapped agents) the install
    degrades to the cached binary with a warning so air-gapped cache reuse keeps working —
    `requireOnlineReverification: true` overrides that degrade and fails closed instead, for shared
    persistent agents where you prefer an availability loss over trusting an entry an earlier job may
