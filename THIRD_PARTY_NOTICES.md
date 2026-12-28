@@ -5,6 +5,10 @@ runtime dependencies bundled into the packaged `.vsix` (see
 `scripts/copy-build.js`, which copies each task's pruned production
 `node_modules` into the release build).
 
+It lists the packages that the tasks depend on directly. Those packages bring others with them.
+Their licence texts are in the packaged extension, in each package's own folder under
+`node_modules`, and the `sbom-*.cdx.json` files of every GitHub Release list all of them.
+
 ---
 
 ## Task dependencies (shipped via each task's `node_modules`)
@@ -93,7 +97,7 @@ also included verbatim in `node_modules/@4cloudguru/pipeline-task-ado/LICENSE` a
 ## undici
 
 **Repository:** https://github.com/nodejs/undici
-**Used by:** `Tasks/PackerInstaller/PackerInstallerV1` (proxy-aware HTTP client), `Tasks/PackerTask/PackerTaskV1` (proxy-aware OIDC token request, `src/proxy-config.ts`)
+**Used by:** `Tasks/PackerInstaller/PackerInstallerV1` and `Tasks/PackerTask/PackerTaskV1` (`@4cloudguru/pipeline-task-ado` loads its `ProxyAgent` when the agent uses a proxy)
 **License:** MIT
 
 ```txt
