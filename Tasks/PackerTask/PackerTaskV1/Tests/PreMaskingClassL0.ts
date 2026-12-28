@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import tasks = require('azure-pipelines-task-lib/task');
+import { BasePackerCommandHandler } from '../src/base-packer-command-handler';
 import { PackerCommandHandlerOCI } from '../src/oci-packer-command-handler';
 import { PackerAuthorizationCommandInitializer } from '../src/packer-commands';
 import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
@@ -212,6 +213,7 @@ describe('Pre-mask defect class — credential emitted before it was registered 
             getVariable: t.getVariable,
             getEndpointAuthorizationParameter: t.getEndpointAuthorizationParameter,
         };
+        const origProbe = BasePackerCommandHandler.prototype['assertTemplateDeclaresVariable'];
 
         let setSecretCalls: string[] = [];
         let debugLines: string[] = [];
@@ -250,6 +252,8 @@ describe('Pre-mask defect class — credential emitted before it was registered 
             t.debug = (message: string) => { debugLines.push(String(message)); };
             t.warning = (message: string) => { warnings.push(String(message)); };
             for (const [name, value] of Object.entries(OCI_DATA_ENV)) process.env[name] = value;
+            // It starts `packer inspect`; these rows are about the key, not the template.
+            BasePackerCommandHandler.prototype['assertTemplateDeclaresVariable'] = async () => { };
         });
 
         afterEach(() => {
@@ -262,6 +266,7 @@ describe('Pre-mask defect class — credential emitted before it was registered 
             delete process.env[PRIVATE_KEY_ENV];
             for (const name of Object.keys(OCI_DATA_ENV)) delete process.env[name];
             EnvironmentVariableHelper.clearTrackedVariables();
+            BasePackerCommandHandler.prototype['assertTemplateDeclaresVariable'] = origProbe;
         });
 
         it('M1 — PackerTaskV1/src/oci-packer-command-handler.ts:handleProvider (OCI privateKey endpoint DATA param)', async () => {

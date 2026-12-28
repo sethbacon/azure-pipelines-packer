@@ -3,6 +3,7 @@ import * as ttm from 'azure-pipelines-task-lib/mock-test';
 import * as path from 'path';
 import { ParentCommandHandler } from '../src/parent-handler';
 import { EnvironmentVariableHelper } from '@4cloudguru/pipeline-task-ado';
+import './NoRealPackerL0';
 import './ProxyParityL0';
 import './TemplateReferencesL0';
 import './PassthroughEnvClassificationL0';
