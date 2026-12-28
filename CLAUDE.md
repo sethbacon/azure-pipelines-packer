@@ -129,9 +129,12 @@ azure-pipelines-packer/
 │   ├── smoke-compiled-task.js               # CI: the smoke step -- runs a task's compiled
 │   │                                         #     entry point and fails a run that ended outside
 │   │                                         #     the task's own error handling, even at exit 0
-│   ├── test-check-minor-bumps.js            # CI self-tests for the three guards that carry one
+│   ├── check-per-file-coverage.js           # CI: after each task's coverage run, the floors that
+│   │                                         #     every single file must reach
+│   ├── test-check-minor-bumps.js            # CI self-tests for the four guards that carry one
 │   ├── test-bump-minor-versions.js          #     in this repository; the five class gates'
 │   ├── test-smoke-compiled-task.js          #     self-tests run in shared-workflows' own CI
+│   ├── test-check-per-file-coverage.js
 │   └── copy-build.js                        # Build: copies compiled tasks + assets into build/
 │                                            # NOT here: check-docs-claims, check-shared-module-pins,
 │                                            # check-enforced-disciplines, check-proxy-parity,
@@ -332,6 +335,10 @@ The mock-runner entry must be the task's **real** `src/index.ts`, never a re-imp
 `EntryPointInstallSuccess`/`EntryPointVerifyFail` scenarios point `TaskMockRunner` straight at
 `../src/index.js`. `src/index.js` is included in each task's coverage metric (#189), and
 the `check-enforced-disciplines` gate fails CI if either property regresses.
+
+`npm run test:coverage` checks two things: the task-wide thresholds in `.nycrc.json`, and a floor for
+every single file in `scripts/check-per-file-coverage.js` (#141). Files that handle credentials or
+decide what is trusted are listed there and have a higher floor; add a new file of that kind to the list.
 
 ## Key Dependencies
 
