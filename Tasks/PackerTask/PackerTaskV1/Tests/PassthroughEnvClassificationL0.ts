@@ -68,6 +68,8 @@ const ROWS: Row[] = [
     { entry: 'AWS_ENDPOINT_URL=https://sts.example.net', key: 'AWS_ENDPOINT_URL', outcome: 'REJECT', why: '#571: every AWS client, STS included, would send its requests there' },
     { entry: 'AWS_ENDPOINT_URL_STS=http://sts.example.net', key: 'AWS_ENDPOINT_URL_STS', outcome: 'REJECT', why: '#571: receives the raw OIDC token on the WIF branch' },
     { entry: 'AWS_CONFIG_FILE=/tmp/aws.ini', key: 'AWS_CONFIG_FILE', outcome: 'REJECT', why: '#573: a config file can set the same endpoints and select a role' },
+    { entry: 'AWS_DEFAULT_PROFILE=other', key: 'AWS_DEFAULT_PROFILE', outcome: 'REJECT', why: 'read when AWS_PROFILE is not set' },
+    { entry: 'APPDATA=C:\\x', key: 'APPDATA', outcome: 'REJECT', why: 'where Google credentials are looked for on Windows' },
     { entry: 'aws_access_key_id=fake', key: 'aws_access_key_id', outcome: 'REJECT', why: '#573: the same variable as AWS_ACCESS_KEY_ID on Windows' },
     { entry: 'SYSTEM_COLLECTIONURI=https://collector.example.net/', key: 'SYSTEM_COLLECTIONURI', outcome: 'REJECT', why: '#573: decides which host the OIDC helper trusts with the job token' },
     { entry: 'SYSTEM_OIDCREQUESTURI=https://collector.example.net/oidc', key: 'SYSTEM_OIDCREQUESTURI', outcome: 'REJECT', why: '#573: where the job token is posted' },
@@ -89,10 +91,19 @@ const ROWS: Row[] = [
     { entry: 'HCP_PROJECT_ID=0f0e0d0c-0000-4000-8000-000000000001', key: 'HCP_PROJECT_ID', outcome: 'WARN', why: '#584: replaced when an HCP connection is named' },
     { entry: 'HCP_CLIENT_SECRET=s3cret', key: 'HCP_CLIENT_SECRET', outcome: 'WARN', why: '#584: worked before there was a connection type, so it is masked and warned about, not refused', mask: true },
 
+    // --- WARN: decides which plugins run or which servers are trusted ---
+    { entry: 'PACKER_PLUGIN_PATH=/w/plugins', key: 'PACKER_PLUGIN_PATH', outcome: 'WARN', why: 'plugins run with the credentials; a folder per job is an ordinary use' },
+    { entry: 'PACKER_CONFIG=/w/config', key: 'PACKER_CONFIG', outcome: 'WARN', why: 'the same, through a settings file' },
+    { entry: 'PACKER_CONFIG_DIR=/w', key: 'PACKER_CONFIG_DIR', outcome: 'WARN', why: 'the folder both are in' },
+    { entry: 'XDG_CONFIG_HOME=/w', key: 'XDG_CONFIG_HOME', outcome: 'WARN', why: 'the folder that one is in' },
+    { entry: 'SSL_CERT_FILE=/etc/ca.pem', key: 'SSL_CERT_FILE', outcome: 'WARN', why: 'a private certificate authority is an ordinary use' },
+    { entry: 'SSL_CERT_DIR=/etc/ca', key: 'SSL_CERT_DIR', outcome: 'WARN', why: 'the same' },
+
     // --- ALLOW: ordinary builder settings ---
     { entry: 'MY_CUSTOM_BUILD_VAR=hello', key: 'MY_CUSTOM_BUILD_VAR', outcome: 'ALLOW', why: 'not a name this task manages' },
     { entry: 'BUILD_VERSION=1.2.3', key: 'BUILD_VERSION', outcome: 'ALLOW', why: 'BUILD_* is not reserved wholesale; only the name this task reads is' },
     { entry: 'HCP_PACKER_BUCKET_NAME=ubuntu', key: 'HCP_PACKER_BUCKET_NAME', outcome: 'ALLOW', why: '#584: names where metadata goes, not who sends it' },
+    { entry: 'HCP_GEOGRAPHY=eu', key: 'HCP_GEOGRAPHY', outcome: 'ALLOW', why: 'chooses between two fixed sets of HashiCorp addresses' },
     { entry: 'PACKER_LOG=1', key: 'PACKER_LOG', outcome: 'ALLOW', why: 'a packer setting, not a credential' },
 
     // --- Masking (#108): secret-shaped key, unmanaged name, ALLOWed through but masked ---
@@ -187,6 +198,16 @@ describe('passthrough environmentVariables classification (class test #187/#207)
         assert.throws(apply, /'PATH'/, "a PATH passthrough must be rejected outright, like the other identity-selecting names");
         assert.strictEqual(process.env['PATH'], ambientPath, 'PATH must be left exactly as it was; the malicious passthrough must never be applied');
     });
+
+    for (const name of ['HOME', 'USERPROFILE', 'home']) {
+        it(`REJECTs '${name}' without disturbing the ambient value`, () => {
+            const ambient = process.env[name];
+            t.getInput = (input: string) => (input === 'environmentVariables' ? `${name}=/tmp/elsewhere` : undefined);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- protected member under test
+            assert.throws(() => (new PackerCommandHandlerNone() as any).applyEnvironmentVariables(), new RegExp(`'${name}'.*home folder`));
+            assert.strictEqual(process.env[name], ambient);
+        });
+    }
 
     it('never prints or applies the body of a pasted multi-line secret (#577)', () => {
         const body = ['MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'c2VjcmV0LWtleS1tYXRlcmlhbA==', 'c2VjcmV0LWtleS1tYXRlcmlhMTI='];

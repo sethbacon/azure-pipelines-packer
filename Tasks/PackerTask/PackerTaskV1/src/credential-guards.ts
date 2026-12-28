@@ -99,7 +99,7 @@ export function assertUserName(value: string | undefined, subject: string): stri
 }
 
 /** Which task-lib accessor family a service-connection field lives in. */
-export type EndpointSource = 'auth' | 'data' | 'auth-migrating-from-data';
+export type EndpointSource = 'auth' | 'data';
 
 function readEndpointField(serviceName: string, key: string, source: EndpointSource): string | undefined {
     // optional = true everywhere: absence is diagnosed HERE, with the field name
@@ -118,6 +118,8 @@ export interface RequireFieldOptions {
     pattern?: RegExp;
     /** Human-readable field description used in the error message. */
     description?: string;
+    /** Used when the connection has no value. For a secret the caller already took from an older place. */
+    fallback?: string;
 }
 
 /**
@@ -170,17 +172,9 @@ export function assertIdentityValue(value: string | undefined, subject: string, 
  * read instead of having to remember it (#185/#195 + #199).
  */
 function readSecretEndpointField(serviceName: string, key: string, source: EndpointSource): string | undefined {
-    if (source === 'data') {
-        return readSecretEndpointDataParameter(serviceName, key);
-    }
-    const fromAuth = tasks.getEndpointAuthorizationParameter(serviceName, key, true);
-    if (fromAuth || source === 'auth') {
-        return fromAuth;
-    }
-    // Connection predates the descriptor moving under the auth scheme, so the
-    // value is still delivered as ENDPOINT_DATA_*. Read it through the hardened
-    // path rather than failing (#185).
-    return readSecretEndpointDataParameter(serviceName, key);
+    return source === 'data'
+        ? readSecretEndpointDataParameter(serviceName, key)
+        : tasks.getEndpointAuthorizationParameter(serviceName, key, true);
 }
 
 /**
@@ -189,7 +183,7 @@ function readSecretEndpointField(serviceName: string, key: string, source: Endpo
  * validation is applied. Fails closed when absent.
  */
 export function requireSecretField(serviceName: string, key: string, options: RequireFieldOptions = {}): string {
-    const value = readSecretEndpointField(serviceName, key, options.source ?? 'auth');
+    const value = readSecretEndpointField(serviceName, key, options.source ?? 'auth') || options.fallback;
     if (!value) {
         throw new Error(`service connection '${serviceName}' field '${key}' is missing or empty. Refusing to continue: an unset secret would be silently skipped and the build would authenticate with the agent's ambient credentials instead.`);
     }

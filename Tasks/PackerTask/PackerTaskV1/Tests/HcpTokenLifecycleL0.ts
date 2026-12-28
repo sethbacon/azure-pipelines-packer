@@ -154,6 +154,14 @@ describe('HCP token lifecycle (#584)', () => {
             });
         }
 
+        it('is removed after the command although HOME changed in the meantime', async () => {
+            await credentials.apply();
+            save();
+            process.env.HOME = process.env.USERPROFILE = path.join(home, 'elsewhere');
+            credentials.cleanup();
+            assert.strictEqual(read()['service-principals']['my-client'], undefined);
+        });
+
         it('no file, no warning', async () => {
             await credentials.apply();
             credentials.cleanup();
@@ -162,7 +170,7 @@ describe('HCP token lifecycle (#584)', () => {
         });
 
         const UNUSABLE: Record<string, () => void> = {
-            'is not JSON': () => fs.writeFileSync(cacheFile, '{'),
+            'is not JSON': () => fs.writeFileSync(cacheFile, 'tok3n'),
             'is far too large': () => fs.writeFileSync(cacheFile, JSON.stringify({ 'service-principals': { 'my-client': 'x'.repeat(2 ** 20) } })),
         };
         for (const [what, create] of Object.entries(UNUSABLE)) {
@@ -173,6 +181,7 @@ describe('HCP token lifecycle (#584)', () => {
                 const before = fs.readFileSync(cacheFile, 'utf8');
                 credentials.cleanup();
                 assert.ok(warnings[0].includes('Could not remove the HCP access token'), warnings[0]);
+                assert.ok(!warnings[0].includes('tok3n'), 'part of the file in the log');
                 assert.strictEqual(fs.readFileSync(cacheFile, 'utf8'), before);
             });
         }

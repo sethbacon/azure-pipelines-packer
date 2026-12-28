@@ -15,6 +15,8 @@ describe('templateRefersToVariable (#332)', () => {
         ['inside a string template', 'a.pkr.hcl', DECLARED + 'client_jwt = "${var.arm_client_jwt}"\n', true],
         ['in a JSON template', 'a.pkr.json', '{"source":{"azure-arm":{"x":{"client_jwt":"${var.arm_client_jwt}"}}}}', true],
         ['after a string containing a comment marker', 'a.pkr.hcl', 'u = "https://x" + var.arm_client_jwt\n', true],
+        ['a user variable of a legacy JSON template', 'a.pkr.json', '{"builders":[{"x":"{{user `arm_client_jwt`}}"}]}', true],
+        ['another user variable of a legacy JSON template', 'a.pkr.json', '{"builders":[{"x":"{{user `arm_client_jwt_path`}}"}]}', false],
         ['declared only', 'a.pkr.hcl', DECLARED, false],
         ['commented out with #', 'a.pkr.hcl', DECLARED + '# client_jwt = var.arm_client_jwt\n', false],
         ['commented out with //', 'a.pkr.hcl', DECLARED + '// client_jwt = var.arm_client_jwt\n', false],
