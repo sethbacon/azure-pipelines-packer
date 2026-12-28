@@ -26,8 +26,8 @@ async function run() {
 
     // Register process-level cleanup as defense-in-depth for unexpected termination.
     //
-    // Residual risk (#336): SIGTERM/SIGINT/uncaughtException/unhandledRejection are
-    // the only termination paths this process can intercept. None of them fire on
+    // Residual risk (#336): SIGTERM/SIGINT/SIGBREAK/uncaughtException/unhandledRejection
+    // are the only termination paths this process can intercept. None of them fire on
     // SIGKILL, an agent out-of-memory kill, or the underlying container/VM being
     // torn down mid-job -- on any of those, cleanup()/emergencyCleanup() never runs
     // and the OIDC JWT / GCP credentials JSON / OCI private-key temp file this job
@@ -54,6 +54,11 @@ async function run() {
     // disks and resource groups it created. A second signal is the agent saying time is
     // up, so it stops waiting; removing the credentials then matters more, because the
     // agent's next step is a kill that this process cannot intercept.
+    //
+    // On a Windows agent that second signal is Ctrl+Break, which Node reports as SIGBREAK.
+    // With no listener for it, Node ended the process at once and the credential files
+    // stayed on disk (#622). It cannot be re-raised, because process.kill() does not
+    // support it, so the task exits instead. Other platforms never send it.
     let waitingForPacker = false;
     let terminated = false;
     const terminate = (signal: NodeJS.Signals) => {
@@ -62,7 +67,12 @@ async function run() {
         cleanup();
         process.removeListener('SIGTERM', handleTerminationSignal);
         process.removeListener('SIGINT', handleTerminationSignal);
-        process.kill(process.pid, signal);
+        process.removeListener('SIGBREAK', handleTerminationSignal);
+        if (signal === 'SIGBREAK') {
+            process.exit(1);
+        } else {
+            process.kill(process.pid, signal);
+        }
     };
     const handleTerminationSignal = (signal: NodeJS.Signals) => {
         if (waitingForPacker) {
@@ -85,6 +95,7 @@ async function run() {
     };
     process.on('SIGTERM', handleTerminationSignal);
     process.on('SIGINT', handleTerminationSignal);
+    process.on('SIGBREAK', handleTerminationSignal);
     process.on('uncaughtException', (err) => {
         cleanup();
         tasks.setResult(tasks.TaskResult.Failed, `Uncaught exception: ${err instanceof Error ? err.message : String(err)}`);
@@ -106,6 +117,7 @@ async function run() {
     } finally {
         process.removeListener('SIGTERM', handleTerminationSignal);
         process.removeListener('SIGINT', handleTerminationSignal);
+        process.removeListener('SIGBREAK', handleTerminationSignal);
     }
 }
 
