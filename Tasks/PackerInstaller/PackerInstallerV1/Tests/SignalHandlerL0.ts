@@ -100,7 +100,10 @@ describe('index.ts SIGTERM/SIGINT registration -- re-raise after (no-op) cleanup
     };
     // No-op: see the file header for why the real one must never run here.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (tasks as any).setResourcePath = () => { registeredBeforeResources ??= onCalls.map(c => c.event); };
+    (tasks as any).setResourcePath = (file: string) => {
+      // The tool library also calls this, for its own file, when it is loaded for the first time.
+      if (file.endsWith('task.json')) registeredBeforeResources ??= onCalls.map(c => c.event);
+    };
 
     delete require.cache[indexModulePath];
   });
