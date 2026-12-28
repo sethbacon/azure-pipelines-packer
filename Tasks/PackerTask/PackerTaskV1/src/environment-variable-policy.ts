@@ -72,7 +72,7 @@ const SECRET_SHAPED_KEY_PATTERN = /TOKEN|SECRET|PASSWORD|KEY/i;
  * `aws_access_key_id` there IS `AWS_ACCESS_KEY_ID`.
  */
 const IDENTITY_SELECTING_ENV_PATTERNS = [
-    /^AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN|PROFILE|SHARED_CREDENTIALS_FILE|WEB_IDENTITY_TOKEN_FILE|ROLE_ARN|ROLE_SESSION_NAME)$/i,
+    /^AWS_(ACCESS_KEY(_ID)?|SECRET(_ACCESS)?_KEY|SESSION_TOKEN|PROFILE|SHARED_CREDENTIALS_FILE|WEB_IDENTITY_TOKEN_FILE|ROLE_ARN|ROLE_SESSION_NAME)$/i,
     // Where the SDK sends its requests, STS included: on the WIF branch that is where
     // the raw OIDC token is posted (#571). AWS_CONFIG_FILE can set the same endpoints,
     // and select a role or an external credential process besides.

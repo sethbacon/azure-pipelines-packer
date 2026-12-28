@@ -34,10 +34,11 @@ tr.registerMock('undici', { ProxyAgent: class { } });
 tr.registerMock('./gpg-verifier', { verifyGpgSignature: async () => { } });
 
 tr.registerMock('fs', {
+    readdirSync: () => [],
     chmodSync: (_p: string, _m: string) => { },
-    existsSync: (filePath: string) => filePath === '/tmp/packer-cached/packer.sha256', // sidecar EXISTS
+    existsSync: (filePath: string) => filePath === '/tmp/packer-cached.packer.sha256', // sidecar EXISTS
     readFileSync: (p: string) => {
-        if (p === '/tmp/packer-cached/packer.sha256') {
+        if (p === '/tmp/packer-cached.packer.sha256') {
             return MATCHING_HASH; // and MATCHES the cached binary's content below
         }
         // Both the cached and freshly-extracted binary read the SAME bytes here — a

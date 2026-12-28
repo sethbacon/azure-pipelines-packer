@@ -47,8 +47,9 @@ A cached version is downloaded again and compared when it was cached without a c
 - **As a warning**, it means the source could not be reached, and the cached version was used. With `requireOnlineReverification` or `forceOnlineReverification` the task fails instead.
 - **"does not match the freshly downloaded, verified release"** means the cached copy is not the official release. Delete that version from the agent's tool cache, find out what changed it, and run the job again.
 - **If the task fails with an HTTP or checksum error instead**, the source did answer, but with something that cannot be used: a sign-in page, a malformed checksum, or HTTP 403 or 404. Correct the URL or the access to the source.
+- **"held files that are not part of Packer"** means an earlier version of the task had cached a whole archive, and the extra files were deleted from the tool cache. Check where they came from if you do not recognize the names.
 
-A pinned version that is cached and verified is used without contacting the source, so it also works while the agent is offline.
+A pinned version that is cached and verified is used without contacting the source, so it also works while the agent is offline. A version that was cached by release 1.7.1 or earlier of this extension is downloaded and compared once more, so let the agent reach the source once after the update.
 
 ## `latest` resolves to an unexpected version
 
@@ -102,6 +103,10 @@ When a run is cancelled, the task tells Packer to stop and waits while it delete
 To allow more time, set the `PROCESS_SIGINT_TIMEOUT` pipeline variable to a number of milliseconds, for example `240000` for four minutes. Keep it below the job's `cancelTimeoutInMinutes` (five minutes by default) and raise that too if you need longer. The task itself stops waiting after five minutes.
 
 If the log says that Packer had not finished stopping, look for resources with a `packer` or `pkr` prefix in the cloud account.
+
+## A logging command printed by a script in the template has no effect
+
+The agent acts on any `##vso[...]` text in a task's output, including text that comes from the machine being built. To stop that text from setting this task's output variables, the task changes the marker to `##_vso[...]` in everything Packer prints, so the agent shows it as ordinary text. Only `##vso[task.setsecret]` still works, so that a script can mask a value. To log an issue or set a variable, use a later script step.
 
 ## `artifactId` output variable is empty
 

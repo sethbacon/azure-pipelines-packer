@@ -42,7 +42,7 @@ const a: ma.TaskLibAnswers = {
     which: { packer: packerPath },
     checkPath: { [packerPath]: true },
     exec: {
-        [`${packerPath} version`]: { code: 0, stdout: 'Packer v1.12.0' }
+        [`${packerPath} version`]: { code: 0, stdout: 'Packer v1.12.0\n##vso[task.prependpath]/planted' }
     }
 };
 
