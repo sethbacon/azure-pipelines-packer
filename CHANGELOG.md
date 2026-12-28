@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.8.0](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.7.2...v1.8.0) (2026-12-28)
+
+
+### Features
+
+* publish an artifact id for each build of a template ([#638](https://github.com/sethbacon/azure-pipelines-packer/issues/638)) ([9801438](https://github.com/sethbacon/azure-pipelines-packer/commit/980143841bed4171706acdd09cf15600b549ff41))
+
+
+### Bug Fixes
+
+* close the remaining gaps in how credentials are isolated ([#634](https://github.com/sethbacon/azure-pipelines-packer/issues/634)) ([443f888](https://github.com/sethbacon/azure-pipelines-packer/commit/443f8882dc1b923b5779d293e20b4ab7a8f63f6e))
+* **installer:** name the folder of a changed cached Packer, and accept a mirror URL ending in a slash ([#636](https://github.com/sethbacon/azure-pipelines-packer/issues/636)) ([42da2e9](https://github.com/sethbacon/azure-pipelines-packer/commit/42da2e98ec36803178571a6d86aac7ba35218ffb))
+* pass command options and output paths to Packer correctly ([#635](https://github.com/sethbacon/azure-pipelines-packer/issues/635)) ([743be31](https://github.com/sethbacon/azure-pipelines-packer/commit/743be31e5cb7e7d26b1d1af6572aac3863cf7a50))
+
+
+### Documentation
+
+* explain what a template can do with credentials, and tighten the release checks ([#637](https://github.com/sethbacon/azure-pipelines-packer/issues/637)) ([cdc8239](https://github.com/sethbacon/azure-pipelines-packer/commit/cdc82397a87a4b88e8a62a9241679c96bec4203a))
+
 ## [1.7.2](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.7.1...v1.7.2) (2026-12-28)
 
 
