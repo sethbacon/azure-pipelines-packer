@@ -47,8 +47,9 @@ A cached version is downloaded again and compared when it was cached without a c
 - **As a warning**, it means the source could not be reached, and the cached version was used. With `requireOnlineReverification` or `forceOnlineReverification` the task fails instead.
 - **"does not match the freshly downloaded, verified release"** means the cached copy is not the official release. Delete that version from the agent's tool cache, find out what changed it, and run the job again.
 - **If the task fails with an HTTP or checksum error instead**, the source did answer, but with something that cannot be used: a sign-in page, a malformed checksum, or HTTP 403 or 404. Correct the URL or the access to the source.
+- **"held files that are not part of Packer"** means an earlier version of the task had cached a whole archive, and the extra files were deleted from the tool cache. Check where they came from if you do not recognize the names.
 
-A pinned version that is cached and verified is used without contacting the source, so it also works while the agent is offline.
+A pinned version that is cached and verified is used without contacting the source, so it also works while the agent is offline. A version that was cached by release 1.7.1 or earlier of this extension is downloaded and compared once more, so let the agent reach the source once after the update.
 
 ## `latest` resolves to an unexpected version
 

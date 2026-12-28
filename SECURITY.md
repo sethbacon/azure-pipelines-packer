@@ -61,9 +61,9 @@ is served to every later job that requests the same version. The installer close
 trust gap in two layers:
 
 1. **Local integrity hash and trust record.** After a checksum-verified download, the installer
-   records the downloaded binary's SHA256 in a sidecar file (`<binary>.sha256`) beside it in the
-   cached tool directory, and how it was verified in `<binary>.trust.json`: whether a HashiCorp GPG
-   signature covered it, and which sources' checksums it matched. Every later cache hit re-hashes the binary against the sidecar — a purely local,
+   records the downloaded binary's SHA256 in a sidecar file next to the cached tool directory
+   (`x64.packer.sha256` beside `x64`), and how it was verified in `x64.packer.trust.json`: whether a
+   HashiCorp GPG signature covered it, and which sources' checksums it matched. Every later cache hit re-hashes the binary against the sidecar — a purely local,
    offline check — and **fails closed** on a mismatch (tampering or corruption since verification).
    A malformed record (empty, truncated, not 64 hex characters — e.g. an interrupted write) is
    treated as unverifiable, not as tampering, and escalates to layer 2 rather than bricking the
@@ -86,10 +86,16 @@ trust gap in two layers:
 A signature-verified entry satisfies every job. An entry verified by checksum alone (the `registry`
 source, or `requireGpgSignature: false` where no `.sig` was published) satisfies only a job that does
 not require a signature **and** uses a source the binary was already checked against. An entry cached
-before trust records existed counts as checksum-only from an unknown source, so its next use
-re-downloads and verifies it once.
+by version 1.7.1 or earlier has no usable record, so its next use re-downloads and verifies it once.
+Those versions kept their records inside the cached directory, where a downloaded archive could
+supply them itself.
 
-**Residual, and the control that addresses it.** The sidecar lives beside the binary it protects, so
+**Only Packer is cached.** The cached directory goes on `PATH`, while the checks above cover the
+Packer executable. The installer therefore caches only the executable and its licence, not the other
+files in the archive. When it re-verifies an entry, it deletes any other file from that directory and
+names it in a warning.
+
+**Residual, and the control that addresses it.** The sidecar lives in the same tool cache as the binary, so
 an attacker with write access to the agent's tool cache can rewrite both the binary and the sidecar
 consistently (and such an attacker can equally tamper with the agent itself). Layer 1 is
 defense-in-depth against corruption and against jobs with different verification settings sharing an
@@ -103,7 +109,7 @@ a pipeline that does not set it sees identical behavior to before this input exi
 trades the sidecar's no-network performance benefit for a control that does not depend on the
 co-located sidecar at all. To force a full re-verification of one suspect cache entry (e.g. after a
 mirror compromise is discovered) without enabling it fleet-wide, delete the tool's cached-version
-directory (or just its `.sha256` sidecar) under the agent's `_work/_tool` cache and re-run.
+directory (or just the `.sha256` sidecar in it) under the agent's `_work/_tool` cache and re-run.
 
 ## Plugin installation trust is delegated to Packer itself (`PipelinePacker@1`)
 

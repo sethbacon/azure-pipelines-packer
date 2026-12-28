@@ -19,6 +19,7 @@ import './EgressAuthorizationL0';
 // failure/edge states of the verification itself. Kept in its own file so its three
 // tables stay readable; imported for its side effect of registering the suite.
 import './ArtifactTrustL0';
+import './CacheContentsL0';
 import './GpgKeyExpiryL0';
 // The real embedded key against real releases from before and after HashiCorp
 // re-certified it: both generations of its self-signature must stay embedded.

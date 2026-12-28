@@ -35,10 +35,10 @@ tr.registerMock('./gpg-verifier', { verifyGpgSignature: async () => { } });
 
 tr.registerMock('fs', {
     chmodSync: (_p: string, _m: string) => { },
-    existsSync: (filePath: string) => filePath === '/tmp/packer-cached/packer.sha256',
+    existsSync: (filePath: string) => filePath === '/tmp/packer-cached.packer.sha256',
     readFileSync: (filePath: string, _encoding?: string) => {
         // A torn write: the first 12 characters of a 64-character digest.
-        if (filePath === '/tmp/packer-cached/packer.sha256') return 'aabbccddeeff';
+        if (filePath === '/tmp/packer-cached.packer.sha256') return 'aabbccddeeff';
         return Buffer.from('cached-binary');
     },
     writeFileSync: (_p: string, _d: string) => { },

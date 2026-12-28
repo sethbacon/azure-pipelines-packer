@@ -29,9 +29,9 @@ tr.registerMock('./gpg-verifier', {
 
 tr.registerMock('fs', {
   chmodSync: (_path: string, _mode: string) => { },
-  existsSync: (filePath: string) => filePath === '/tmp/packer-cached/packer.sha256',
+  existsSync: (filePath: string) => filePath === '/tmp/packer-cached.packer.sha256',
   readFileSync: (filePath: string, _encoding?: string) => {
-    if (filePath === '/tmp/packer-cached/packer.sha256') {
+    if (filePath === '/tmp/packer-cached.packer.sha256') {
       // Recorded (stale/tampered-with) hash -- does not match the binary below.
       return 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     }
