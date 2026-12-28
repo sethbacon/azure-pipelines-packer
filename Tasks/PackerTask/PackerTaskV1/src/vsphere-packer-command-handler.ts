@@ -34,8 +34,7 @@ export class PackerCommandHandlerVSphere extends BasePackerCommandHandler {
         // url.host, then validate its charset like the OCI fields (#110).
         // optional=false already throws (LIB_EndpointNotExist) for an unset OR
         // empty URL, so the `|| ''` tail this used to carry was unreachable dead
-        // code that only made the fallback look real (#194). The `!` documents
-        // that runtime guarantee, matching the password read below.
+        // code that only made the fallback look real (#194).
         const endpointUrl = readEndpointUrl(serviceName);
         let server: string;
         let serverUrl: string;

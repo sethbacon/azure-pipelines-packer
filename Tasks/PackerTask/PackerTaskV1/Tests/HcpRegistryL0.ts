@@ -3,6 +3,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
+import tasks = require('azure-pipelines-task-lib/task');
+import ado = require('@4cloudguru/pipeline-task-ado');
+import { PackerCommandHandlerNone } from '../src/none-packer-command-handler';
 import type { Scenario } from './CommandScenario';
 
 /** #584: the HCP Packer registry credentials, which are independent of the provider. */
@@ -140,12 +143,28 @@ describe('HCP Packer registry credentials (#584)', function () {
         }
     });
 
-    it('are set before the provider, which may run `packer inspect` on the template', () => {
-        const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'base-packer-command-handler.ts'), 'utf8').replace(/\r\n/g, '\n');
-        const calls = source.match(/^.*\n.*await this\.handleProvider\(command\);$/gm) ?? [];
-        assert.strictEqual(calls.length, 4);
-        for (const call of calls) assert.match(call, /^\s*await this\.hcpRegistry\.apply\(\);\n/);
-    });
+    for (const command of ['build', 'validate', 'console', 'custom'] as const) {
+        it(`are set before the provider, which may run \`packer inspect\` on the template (${command})`, async () => {
+            const getInput = tasks.getInput, readUrlInput = ado.readUrlInput;
+            const inputs: Record<string, string> = { customCommand: 'build' };
+            Object.assign(tasks, { getInput: (name: string) => inputs[name] });
+            Object.assign(ado, { readUrlInput: (name: string) => inputs[name] });
+            const order: string[] = [];
+            const tool = { arg: () => tool, line: () => tool, on: () => tool, execAsync: async () => { order.push('packer'); return 0; } };
+            const handler = Object.assign(new PackerCommandHandlerNone(), {
+                packerToolHandler: { createToolRunner: () => tool },
+                hcpRegistry: { apply: async () => { order.push('hcp'); }, cleanup: () => undefined },
+                handleProvider: async () => { order.push('provider'); },
+            }) as unknown as PackerCommandHandlerNone;
+            try {
+                await handler[command]();
+            } finally {
+                Object.assign(tasks, { getInput });
+                Object.assign(ado, { readUrlInput });
+            }
+            assert.deepStrictEqual(order, ['hcp', 'provider', 'packer']);
+        });
+    }
 
     it('the connection type and its fields are declared in the extension manifest', () => {
         const read = (...parts: string[]) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', ...parts), 'utf8'));

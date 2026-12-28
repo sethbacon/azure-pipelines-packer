@@ -118,7 +118,7 @@ It is empty, with a warning, when the id contains anything other than letters, d
 
 ## `fmt` fails the build
 
-`fmt` defaults to check mode (`-check -diff`). A non-zero exit means files are not canonically formatted — run `packer fmt` locally, or set `fmtWrite: true` to reformat in place. With `fmtWrite: true` the task shows the differences and writes them, and does not fail because of them, whatever `fmtCheck` says.
+`fmt` defaults to check mode (`-check -diff`). A non-zero exit means files are not canonically formatted — run `packer fmt` locally, or set `fmtWrite: true` to reformat in place. With `fmtWrite: true` the task shows the differences and writes them, and does not fail because of them, whatever `fmtCheck` says. With both `fmtCheck: false` and `fmtWrite: false`, it lists the files that are not formatted and changes nothing; versions up to 1.7.2 rewrote them.
 
 ## Plugin download is rate-limited
 
