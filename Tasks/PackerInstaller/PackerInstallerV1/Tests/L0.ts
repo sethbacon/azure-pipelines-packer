@@ -137,6 +137,10 @@ describe('PackerInstaller Test Suite', function () {
                 tr.stdout.includes('Packer v1.12.0'),
                 'src/index.ts must run the post-install `packer version` verification. stdout: ' + tr.stdout
             );
+            assert.ok(
+                tr.stdout.includes('##_vso[task.prependpath]/planted') && !tr.stdout.includes('##vso[task.prependpath]/planted'),
+                'what `packer version` prints must not reach the agent as a command (#625). stdout: ' + tr.stdout
+            );
         }, tr);
     });
     expectFailure('EntryPointVerifyFail', 'packer failed with return code: 1');

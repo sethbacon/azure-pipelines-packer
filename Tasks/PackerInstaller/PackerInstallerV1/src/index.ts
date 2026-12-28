@@ -1,6 +1,6 @@
 import tasks = require('azure-pipelines-task-lib/task');
 import tools = require('azure-pipelines-tool-lib/tool');
-import { ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
+import { IExecOptions, ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
 import path = require('path');
 import * as installer from './packer-installer';
 
@@ -20,7 +20,8 @@ async function verifyPacker() {
     const packerPath = tasks.which("packer", true);
     const packerTool: ToolRunner = tasks.tool(packerPath);
     packerTool.arg("version");
-    return packerTool.exec();
+    // Not even this output may run agent commands: the task is allowed to change PATH (#625).
+    return packerTool.exec({ externalOutput: { source: 'childProcess' } } as IExecOptions);
 }
 
 async function run() {

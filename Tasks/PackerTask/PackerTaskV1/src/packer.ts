@@ -1,5 +1,21 @@
-import { ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
+import { IExecOptions, ToolRunner } from 'azure-pipelines-task-lib/toolrunner';
 import { PackerBaseCommandInitializer } from './packer-commands';
+
+/**
+ * The agent runs any `##vso[...]` command it finds in a task's output, wherever it is in
+ * the line. Packer relays what provisioners and the machine being built print, so that
+ * text could set this task's output variables without their checks (#625). With this
+ * option the task library rewrites the marker to `##_vso[`, in Packer's output and in the
+ * echoed command line. It does not change what the `stdout` listeners receive.
+ *
+ * setsecret stays allowed: a template script that uses it to mask a value would otherwise
+ * have that value printed.
+ */
+const PACKER_OUTPUT: IExecOptions['externalOutput'] = {
+    source: 'childProcess',
+    enableVsoCommands: true,
+    allowedVsoCommands: ['task.setsecret'],
+};
 
 export interface IPackerToolHandler {
     createToolRunner(command?: PackerBaseCommandInitializer): ToolRunner;
@@ -35,7 +51,7 @@ export class PackerToolHandler implements IPackerToolHandler {
             toolRunner.line(command.name);
         }
 
-        this.trackRuns(toolRunner);
+        this.wrapRuns(toolRunner);
         return toolRunner;
     }
 
@@ -55,10 +71,10 @@ export class PackerToolHandler implements IPackerToolHandler {
     }
 
     /** Hooks execAsync here, where every runner is created, so no call site can be missed. */
-    private trackRuns(toolRunner: ToolRunner): void {
+    private wrapRuns(toolRunner: ToolRunner): void {
         const execAsync = toolRunner.execAsync.bind(toolRunner);
         toolRunner.execAsync = (options) => {
-            const result = execAsync(options);
+            const result = execAsync({ ...options, externalOutput: PACKER_OUTPUT } as IExecOptions);
             const settled = () => {
                 if (this.running === run) this.running = undefined;
             };
