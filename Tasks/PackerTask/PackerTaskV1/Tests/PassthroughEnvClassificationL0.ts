@@ -156,15 +156,18 @@ describe('passthrough environmentVariables classification (class test #187/#207)
             // eslint-disable-next-line @typescript-eslint/no-explicit-any -- protected member under test
             const apply = () => (handler as any).applyEnvironmentVariables();
 
+            const value = row.entry.split('=').slice(1).join('=');
             if (row.outcome === 'REJECT') {
+                // Windows sets some of these itself, so 'unchanged' and not 'undefined'.
+                const ambient = process.env[row.key];
+                assert.notStrictEqual(ambient, value, 'the test would prove nothing');
                 assert.throws(apply, new RegExp(`'${row.key}'`), row.why);
-                assert.strictEqual(process.env[row.key], undefined,
+                assert.strictEqual(process.env[row.key], ambient,
                     `${row.key}: a rejected entry must never reach the child process environment`);
                 return;
             }
 
             apply();
-            const value = row.entry.split('=').slice(1).join('=');
             assert.strictEqual(process.env[row.key], value,
                 `${row.key}: a non-rejected entry should be applied`);
             const warned = warnings.some((w) => w.includes(`'${row.key}'`));
