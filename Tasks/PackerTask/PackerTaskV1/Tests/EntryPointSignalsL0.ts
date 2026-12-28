@@ -23,10 +23,10 @@ import { writeSecretFile, EnvironmentVariableHelper } from '@4cloudguru/pipeline
  *
  * RunCommand.ts now delegates to the real src/index.ts, which covers the normal
  * path. This suite covers the part a mock-runner run can never reach: the
- * listeners themselves. It is table-driven over the FOUR registered events
+ * listeners themselves. It is table-driven over the FIVE registered events
  * rather than one test for the reported one, because the defect that reopened
  * these issues is a per-site test passing while its sibling is broken —
- * dropping cleanup() from exactly one of the four listeners must go red here.
+ * dropping cleanup() from exactly one of the five listeners must go red here.
  *
  * A real cross-process spawn + child.kill(signal) was rejected for the reason
  * the sibling azure-pipelines-terraform repo documents in its own
@@ -53,7 +53,7 @@ describe('index.ts abnormal-termination listeners — emergency cleanup then ter
     const origExit = process.exit.bind(process);
     const origExecute = ParentCommandHandler.prototype.execute;
     const indexModulePath = require.resolve('../src/index');
-    const TRACKED_EVENTS = ['SIGTERM', 'SIGINT', 'uncaughtException', 'unhandledRejection'] as const;
+    const TRACKED_EVENTS = ['SIGTERM', 'SIGINT', 'SIGBREAK', 'uncaughtException', 'unhandledRejection'] as const;
     const TRACKED_ENV_VAR = 'PACKER_ENTRYPOINT_SIGNAL_TEST';
 
     let scratchDir: string;
@@ -185,6 +185,15 @@ describe('index.ts abnormal-termination listeners — emergency cleanup then ter
             },
         },
         {
+            // Ctrl+Break, the agent's second signal on Windows (#622). process.kill() rejects it.
+            event: 'SIGBREAK',
+            fire: () => { process.emit('SIGBREAK', 'SIGBREAK'); },
+            terminates: () => {
+                assert.deepStrictEqual(killCalls, [], 'SIGBREAK cannot be re-raised with process.kill');
+                assert.deepStrictEqual(exitCalls, [1], 'SIGBREAK must exit(1) after cleanup');
+            },
+        },
+        {
             event: 'uncaughtException',
             fire: () => { invokeFreshListener('uncaughtException', new Error('boom')); },
             terminates: () => {
@@ -268,6 +277,28 @@ describe('index.ts abnormal-termination listeners — emergency cleanup then ter
         });
     });
 
+    it('on Windows, stops waiting and removes the credentials when Ctrl+Break follows Ctrl+C (#622)', async () => {
+        let packerExited!: () => void;
+        const hang = pch.execute;
+        pch.execute = function (): Promise<number> {
+            const pending = hang.call(this);
+            const exited = new Promise<void>(resolve => { packerExited = resolve; });
+            this.activeHandler.packerToolHandler.interruptRunning = () => exited;
+            return pending;
+        };
+        loadIndexAndConfirmHandlerStarted();
+        process.emit('SIGINT', 'SIGINT');
+        assert.strictEqual(fs.existsSync(credentialFile), true, 'Packer still needs the key file');
+        process.emit('SIGBREAK', 'SIGBREAK');
+
+        assert.strictEqual(fs.existsSync(credentialFile), false);
+        assert.deepStrictEqual(exitCalls, [1]);
+
+        packerExited();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepStrictEqual(killCalls, [], 'the late exit must not terminate a second time');
+    });
+
     it('SIGTERM/SIGINT listeners remove themselves before re-raising, restoring default disposition (#106)', () => {
         loadIndexAndConfirmHandlerStarted();
         const before = process.listenerCount('SIGTERM');
@@ -282,7 +313,7 @@ describe('index.ts abnormal-termination listeners — emergency cleanup then ter
     /**
      * Finding 2 of #342: run() previously did real synchronous work --
      * tasks.setResourcePath(...), `new ParentCommandHandler()` -- BEFORE
-     * registering any of the four listeners exercised above. A throw during
+     * registering any of the five listeners exercised above. A throw during
      * that early window (e.g. tasks.setResourcePath failing to read task.json)
      * bypassed this task's own cleanup/Failed-result path entirely: no
      * unhandledRejection listener existed yet to catch it, so Node's default
@@ -292,12 +323,12 @@ describe('index.ts abnormal-termination listeners — emergency cleanup then ter
      * This asserts the ordering invariant directly rather than actually
      * triggering an unhandled rejection (which would be fatal to the whole
      * mocha process if unfixed): by the moment tasks.setResourcePath is
-     * invoked, all four listeners must already be attached. The SITES table
+     * invoked, all five listeners must already be attached. The SITES table
      * above and the listener-removal test already regression-cover that
      * normal (non-throwing) startup behavior is unaffected by the reorder --
      * this test targets only the early-throw window itself.
      */
-    it('registers all four termination listeners before tasks.setResourcePath -- the first thing in run() that could throw', () => {
+    it('registers all five termination listeners before tasks.setResourcePath -- the first thing in run() that could throw', () => {
         const beforeLoadCounts = new Map(TRACKED_EVENTS.map(event => [event, process.listenerCount(event)]));
         const countsAtResourcePathCall = new Map<string, number>();
         const origSetResourcePath = tasks.setResourcePath;
