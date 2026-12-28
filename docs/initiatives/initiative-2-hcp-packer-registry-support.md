@@ -1,10 +1,11 @@
 # Plan: Add HCP Packer Registry Support to PipelinePacker@1
 
-> **Status:** the static client ID/secret half of Phase 1 (`src/hcp-registry-credentials.ts`) and the output
-> variables of Phase 2 (`src/hcp-build-output.ts`) are built. Two things differ from this plan: the project ID
-> is required instead of only warned about, and it is an authentication field of the connection, like the AWS
-> region. `HCP_PROJECT_ID` needs Packer **1.9.1**, so that is the minimum version, not 1.7.6. Workload identity
-> federation, the rest of Phase 1, is still open.
+> **Status:** Phases 1 (`src/hcp-registry-credentials.ts`) and 2 (`src/hcp-build-output.ts`) are built, with four
+> changes from this plan. The project ID is required instead of only warned about, and it is an authentication
+> field of the connection, like the AWS region. `HCP_PROJECT_ID` needs Packer **1.9.1**, so that is the minimum
+> version, not 1.7.6. With workload identity federation the token is in a file, not in an environment variable,
+> so that it can be renewed during a long build. And the task removes the access token that the HCP SDK saves in
+> the agent user's home folder.
 
 ## TL;DR
 Add optional, cross-cutting "HCP Packer registry" auth to `azure-pipelines-packer`'s
@@ -104,10 +105,10 @@ HCP Packer registry is **not** a new `provider` enum value. It's an orthogonal o
   virtually all real setups) — no org-ID input needed.
 - **Critical WIF gotcha:** Azure DevOps' OIDC token generator (`generateIdToken()`, now
   `@4cloudguru/pipeline-task-ado`) never sets a
-  custom `aud` — every ADO token carries the fixed audience `api://AzureADTokenV2` (already documented
+  custom `aud` — every ADO token carries the fixed audience `api://AzureADTokenExchange` (already documented
   in `docs/wif-setup.md`'s "Security note" for AWS/GCP/Azure). HCP's *default* expected audience for a
   workload identity provider is the provider's own resource name, so creating the HCP workload identity
-  provider **must** pass `--allowed-audience=api://AzureADTokenV2` or every token exchange fails on
+  provider **must** pass `--allowed-audience=api://AzureADTokenExchange` or every token exchange fails on
   audience mismatch. Must be called out explicitly in the new WIF-setup doc section.
 - **`hcp_packer_registry` HCL block**: works on Packer ≥1.7.5 (confirmed byte-identical
   `hcl2template/types.build.go` across the v1.7.5/1.7.6/1.7.7 tags) — HashiCorp's own docs commonly cite
@@ -228,7 +229,7 @@ HCP Packer registry is **not** a new `provider` enum value. It's an orthogonal o
     command that needs HCP auth when a template uses read-side `hcp-packer-*` datasources.
 11. `docs/wif-setup.md`: new "HCP" section mirroring the AWS/GCP structure — creating a project-level HCP
     service principal, `hcp iam workload-identity-providers create-oidc` with issuer
-    `https://vstoken.dev.azure.com/<ORG_ID>`, **`--allowed-audience=api://AzureADTokenV2`** (the critical
+    `https://vstoken.dev.azure.com/<ORG_ID>`, **`--allowed-audience=api://AzureADTokenExchange`** (the critical
     gotcha above), conditional access statement on `jwt_claims.sub == "sc://<ORG>/<PROJECT>/<SERVICE_CONNECTION_NAME>"`,
     and the same long-running-build token-lifetime caveat already documented for the other 3 providers.
     Note that `hcpWorkloadProviderResourceName` is exactly the `resource_name` computed output if the

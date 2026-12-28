@@ -411,6 +411,8 @@ build {
 - **Packer 1.9.3 or later is required** for a service principal that belongs to one project. For one that belongs to the organization, 1.9.1 is enough; older versions ignore `HCP_PROJECT_ID`.
 - `hcpProjectId` selects another project for one step, if the service principal has access to it.
 - `build`, `validate`, `inspect`, `console` and `custom` get the credentials. `inspect` and `console` use them when the template reads from the registry, for example with the `hcp-packer-artifact` data source, but Packer does not report a failed sign-in for these two. `validate` uses them only with `-evaluate-datasources` in `commandOptions`.
+- To sign in without a stored secret, use [Workload Identity Federation](wif-setup.md#hcp-packer-registry). It needs Packer 1.14.2 or later.
+- Packer saves its HCP access token in `~/.config/hcp/creds-cache.json`, in the home folder of the agent's user. The task removes that token after the command, so later jobs on a self-hosted agent cannot use it.
 - The task passes the connection to Packer as `HCP_CLIENT_ID`, `HCP_CLIENT_SECRET` and `HCP_PROJECT_ID`, and removes them after the command. Without a connection it leaves these variables alone, so a pipeline that maps them with `env` on the step still works. When you map them yourself, always set `HCP_PROJECT_ID`: it is mandatory if the service principal belongs to one project, and otherwise Packer uses the oldest project it can see. Do not use the `environmentVariables` input, which is not meant for secrets.
 
 #### Use the HCP Packer version in later steps
@@ -458,7 +460,6 @@ A template with several sources can fail halfway, for example when one cloud has
 
 - **A completed version cannot be built again.** If a later step in the same job fails, a rerun starts the job from the beginning, and Packer stops because the version is complete. Put steps that can fail after the build in another job.
 - **Use each fingerprint once per bucket.** If one run builds two templates into the same bucket, add something to tell them apart, such as `ado-$(Build.BuildId)-arm64`.
-
 ### plugins
 
 ```yaml

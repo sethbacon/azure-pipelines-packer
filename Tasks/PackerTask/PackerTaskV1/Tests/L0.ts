@@ -37,6 +37,7 @@ import './SecureVarFileGrammarL0';
 import './CommandInputsL0';
 import './HcpRegistryL0';
 import './HcpBuildOutputL0';
+import './HcpTokenLifecycleL0';
 
 describe('PackerTask Test Suite', function () {
 

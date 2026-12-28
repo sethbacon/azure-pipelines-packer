@@ -130,6 +130,11 @@ const SITE_ROWS: SiteRow[] = [
         fn: 'handleProviderWIF', sink: 'exchangeOidcForUpst', verdict: 'PROXIED-BY-PACKAGE',
         why: 'the second hop of the OCI WIF flow: its fetch() and buildAdoFetchOptions call both live in @4cloudguru/pipeline-task-ado, so like generateIdToken it is held to a version floor rather than a local fetchOptions inspection (#344)',
     },
+    {
+        file: 'Tasks/PackerTask/PackerTaskV1/src/hcp-registry-credentials.ts',
+        fn: 'requestToken', sink: 'generateIdToken', verdict: 'PROXIED-BY-PACKAGE',
+        why: 'the same delegated token request, for the HCP Packer registry; called again while Packer runs, because Packer exchanges the token itself and may do so more than once (#584)',
+    },
 ];
 
 describe('outbound proxy parity (class test #196)', function () {

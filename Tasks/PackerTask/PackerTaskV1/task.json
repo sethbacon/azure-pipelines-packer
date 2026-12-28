@@ -379,6 +379,30 @@
       "helpMarkDown": "Optional, with any provider. HashiCorp Cloud Platform service connection (Pipeline HCP for Packer) that Packer uses to push build metadata to an HCP Packer registry and to read from it. What is pushed is set in the template's [hcp_packer_registry](https://developer.hashicorp.com/packer/docs/templates/hcl_templates/blocks/build/hcp_packer_registry) block. Needs Packer 1.9.1 or later."
     },
     {
+      "name": "environmentAuthSchemeHCP",
+      "type": "pickList",
+      "label": "HCP authentication scheme",
+      "defaultValue": "ServiceConnection",
+      "required": false,
+      "groupName": "hcpRegistry",
+      "visibleRule": "command = build || command = validate || command = inspect || command = console || command = custom",
+      "helpMarkDown": "How Packer signs in to HCP.",
+      "options": {
+        "ServiceConnection": "Client ID and secret (service connection)",
+        "WorkloadIdentityFederation": "Workload Identity Federation (OIDC)"
+      }
+    },
+    {
+      "name": "hcpWorkloadProviderResourceName",
+      "type": "string",
+      "label": "HCP workload identity provider",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "hcpRegistry",
+      "visibleRule": "environmentAuthSchemeHCP = WorkloadIdentityFederation",
+      "helpMarkDown": "Resource name of the HCP workload identity provider that trusts this service connection: `iam/project/<project ID>/service-principal/<name>/workload-identity-provider/<name>`. See [the setup guide](https://github.com/sethbacon/azure-pipelines-packer/blob/main/docs/wif-setup.md#hcp-packer-registry). Needs Packer 1.14.2 or later."
+    },
+    {
       "name": "hcpProjectId",
       "type": "string",
       "label": "HCP project ID",

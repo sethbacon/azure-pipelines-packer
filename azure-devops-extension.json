@@ -379,7 +379,7 @@
             "properties": {
                 "name": "PTPHCPServiceEndpoint",
                 "displayName": "Pipeline HCP for Packer",
-                "helpMarkDown": "Key of a HashiCorp Cloud Platform service principal that can write to an HCP Packer registry (the Contributor role on the project).",
+                "helpMarkDown": "HashiCorp Cloud Platform service principal that can write to an HCP Packer registry (the Contributor role on the project).",
                 "url": {
                     "displayName": "Server Url",
                     "helpText": "HCP portal",
@@ -393,22 +393,22 @@
                             {
                                 "id": "username",
                                 "name": "Client ID",
-                                "description": "Client ID of the service principal key",
+                                "description": "Client ID of the service principal key. Leave empty for Workload Identity Federation (OIDC).",
                                 "inputMode": "textbox",
                                 "isConfidential": false,
                                 "validation": {
-                                    "isRequired": true,
+                                    "isRequired": false,
                                     "dataType": "string"
                                 }
                             },
                             {
                                 "id": "password",
                                 "name": "Client secret",
-                                "description": "Client secret of the service principal key",
+                                "description": "Client secret of the service principal key. Leave empty for Workload Identity Federation (OIDC).",
                                 "inputMode": "passwordbox",
                                 "isConfidential": true,
                                 "validation": {
-                                    "isRequired": true,
+                                    "isRequired": false,
                                     "dataType": "string"
                                 }
                             },
