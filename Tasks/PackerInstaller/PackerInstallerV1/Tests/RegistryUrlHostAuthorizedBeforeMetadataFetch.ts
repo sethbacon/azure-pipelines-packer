@@ -8,13 +8,12 @@ import path = require('path');
 // PINNED (non-'latest') version -- not rely on getValidatedRegistryUrl() having
 // already checked it earlier in the same request.
 //
-// registryUrl's real host is checked THREE times before any download_url exists:
-// (1) downloadPacker's Step 1 call to getValidatedRegistryUrl(), (2) Step 3's
-// separate call to getValidatedRegistryUrl() right before downloadZipFromRegistry,
-// and (3) downloadZipFromRegistry's OWN hoisted check. The dns.lookup mock below is
-// keyed BY HOSTNAME so calls (1) and (2) resolve publicly (pass) and only the 3rd
-// lookup for the real host resolves to the cloud metadata address -- isolating
-// failure (3) as the one under test. Any OTHER hostname (e.g. a mutation that
+// registryUrl's real host is checked TWICE before any download_url exists:
+// (1) downloadPacker's Step 3 call to getValidatedRegistryUrl() right before
+// downloadZipFromRegistry, and (2) downloadZipFromRegistry's OWN hoisted check. The
+// dns.lookup mock below is keyed BY HOSTNAME so call (1) resolves publicly (passes) and
+// only the 2nd lookup for the real host resolves to the cloud metadata address --
+// isolating failure (2) as the one under test. Any OTHER hostname (e.g. a mutation that
 // hardcodes a different, "allowed-looking" literal into the hoisted call instead of
 // forwarding registryUrl's real host) resolves publicly, so a hostname-swap mutation
 // slips straight through to fetchJson, which throws a DISTINCT sentinel error.
@@ -33,11 +32,11 @@ tr.registerMock('dns', {
     promises: {
         lookup: async (host: string, _opts: unknown) => {
             lookupCountsByHost[host] = (lookupCountsByHost[host] || 0) + 1;
-            if (host === 'registry.example.com' && lookupCountsByHost[host] <= 2) {
+            if (host === 'registry.example.com' && lookupCountsByHost[host] === 1) {
                 return [{ address: '203.0.113.10', family: 4 }];
             }
             if (host === 'registry.example.com') {
-                // 3rd+ lookup for the real host: the hoisted check inside
+                // 2nd+ lookup for the real host: the hoisted check inside
                 // downloadZipFromRegistry.
                 return [{ address: '169.254.169.254', family: 4 }];
             }
