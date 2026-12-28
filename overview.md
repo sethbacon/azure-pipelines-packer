@@ -25,7 +25,7 @@ Runs any Packer CLI command — `init`, `validate`, `build`, `fmt`, `inspect`, `
 | `vsphere` | vSphere/vCenter service connection (username + password) |
 | `none` | No cloud credentials — for Docker, QEMU, VirtualBox, VMware, Hyper-V, and Vagrant builders |
 
-With any provider, an optional HCP service connection (client ID and secret, or Workload Identity Federation) lets Packer push build metadata to an HCP Packer registry. The bucket, version and fingerprint are available to later steps as output variables.
+With any provider, an optional HCP service connection (client ID and secret, or Workload Identity Federation) lets Packer push build metadata to an HCP Packer registry. The bucket, version and fingerprint are available to later steps as output variables, and the `hcp_promote` command points a channel at a tested version.
 
 ## Example
 

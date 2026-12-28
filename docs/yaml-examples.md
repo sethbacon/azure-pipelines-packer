@@ -460,6 +460,52 @@ A template with several sources can fail halfway, for example when one cloud has
 
 - **A completed version cannot be built again.** If a later step in the same job fails, a rerun starts the job from the beginning, and Packer stops because the version is complete. Put steps that can fail after the build in another job.
 - **Use each fingerprint once per bucket.** If one run builds two templates into the same bucket, add something to tell them apart, such as `ado-$(Build.BuildId)-arm64`.
+### hcp_promote
+
+Templates and Terraform configurations usually read an image through a [channel](https://developer.hashicorp.com/hcp/docs/packer/manage/channel) of its HCP Packer bucket, such as `production`. `hcp_promote` points a channel at a version, so a pipeline can release an image after it was tested. Put it behind an [approval](https://learn.microsoft.com/azure/devops/pipelines/process/approvals) by using a deployment job:
+
+```yaml
+stages:
+  - stage: Build
+    jobs:
+      - job: image
+        steps:
+          - task: PipelinePackerInstaller@1
+          - task: PipelinePacker@1
+            name: imageBuild
+            inputs:
+              command: 'build'
+              provider: 'aws'
+              environmentServiceNameAWS: 'my-aws-service-connection'
+              environmentServiceNameHCP: 'my-hcp-service-connection'
+              templatePath: './images/ubuntu'
+
+  - stage: Release
+    dependsOn: Build
+    jobs:
+      - deployment: promote
+        environment: 'production-images' # add the approval to this environment
+        variables:
+          fingerprint: $[ stageDependencies.Build.image.outputs['imageBuild.hcpPackerFingerprint'] ]
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: none
+                - task: PipelinePacker@1
+                  inputs:
+                    command: 'hcp_promote'
+                    environmentServiceNameHCP: 'my-hcp-service-connection'
+                    hcpBucketName: 'ubuntu'
+                    hcpChannelName: 'production'
+                    hcpVersionFingerprint: '$(fingerprint)'
+```
+
+- It calls the HCP API itself, so the job does not need Packer or the template.
+- The channel must exist. Create it once in HCP. `latest` is managed by HCP and cannot be set.
+- The service principal needs the Contributor role on the project. Both ways to sign in work, including [Workload Identity Federation](wif-setup.md#hcp-packer-registry).
+- To go back to an earlier image, run it again with the fingerprint of that version.
+
 ### plugins
 
 ```yaml

@@ -10,6 +10,7 @@ import { getSecureVarFileArgs } from './secure-file-loader';
 import { assertPluginSource, assertPluginVersion, assertPositional } from './positional-arguments';
 import { isJsonTemplate, replaceFile } from './fix-output';
 import { HcpBuildOutput } from './hcp-build-output';
+import { assignVersionToChannel } from './hcp-channel';
 import { HcpRegistryCredentials } from './hcp-registry-credentials';
 import { EnvironmentVariableHelper, generateIdToken, getBoolInputDefaultTrue, readSecretInput, readUrlInput } from '@4cloudguru/pipeline-task-ado';
 import tasks = require('azure-pipelines-task-lib/task');
@@ -427,6 +428,7 @@ export abstract class BasePackerCommandHandler {
             ['plugins', () => this.plugins()],
             ['version', () => this.version()],
             ['custom', () => this.custom()],
+            ['hcp_promote', () => this.hcpPromote()],
         ]);
         const fn = commands.get(command);
         if (!fn) {
@@ -633,6 +635,12 @@ export abstract class BasePackerCommandHandler {
         tool.arg(this.getTemplatePath());
 
         return tool.execAsync(<IExecOptions>{ cwd: command.workingDirectory });
+    }
+
+    /** Not a Packer command: it calls the HCP API and needs no Packer on the agent. */
+    public async hcpPromote(): Promise<number> {
+        await assignVersionToChannel();
+        return 0;
     }
 
     public async console(): Promise<number> {

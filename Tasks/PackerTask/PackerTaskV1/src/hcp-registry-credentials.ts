@@ -31,6 +31,42 @@ const TOKEN_RENEWAL_MS = 2 * 60 * 1000;
 /** The file holds a few tokens. Anything much larger is not one the HCP SDK wrote. */
 const TOKEN_CACHE_MAX_BYTES = 1024 * 1024;
 
+/** An HCP project, and either the key of a service principal or the provider that trusts the pipeline. */
+export type HcpIdentity = { projectId: string } & (
+    { clientId: string; clientSecret: string } | { serviceName: string; provider: string }
+);
+
+/**
+ * Reads and checks the HCP inputs and the service connection. Undefined when no connection
+ * is named.
+ *
+ * The project is required. Without HCP_PROJECT_ID, Packer uses the oldest project the
+ * service principal can see and only writes a log line about it.
+ */
+export function readHcpIdentity(): HcpIdentity | undefined {
+    const serviceName = tasks.getInput('environmentServiceNameHCP', false);
+    if (!serviceName) return undefined;
+
+    const projectOverride = tasks.getInput('hcpProjectId', false);
+    const projectId = projectOverride
+        ? assertIdentityValue(projectOverride, "Input 'hcpProjectId'", HCP_PROJECT_ID_PATTERN, 'HCP project ID (a UUID)')
+        : requireIdentityField(serviceName, 'projectId', { pattern: HCP_PROJECT_ID_PATTERN, description: 'HCP project ID (a UUID)' });
+
+    const scheme = tasks.getInput('environmentAuthSchemeHCP', false) || 'ServiceConnection';
+    if (scheme === 'WorkloadIdentityFederation') {
+        const provider = assertIdentityValue(tasks.getInput('hcpWorkloadProviderResourceName', false), "Input 'hcpWorkloadProviderResourceName'",
+            HCP_PROVIDER_PATTERN, 'resource name (iam/project/<project ID>/service-principal/<name>/workload-identity-provider/<name>)');
+        return { projectId, serviceName, provider };
+    }
+    if (scheme !== 'ServiceConnection') {
+        throw new Error(`Unrecognized authorization scheme '${scheme}' for input 'environmentAuthSchemeHCP'. Valid values: ServiceConnection, WorkloadIdentityFederation`);
+    }
+    const clientId = requireIdentityField(serviceName, 'username');
+    const clientSecret = requireSecretField(serviceName, 'password');
+    tasks.setSecret(clientSecret);
+    return { projectId, clientId, clientSecret };
+}
+
 /**
  * Gives Packer the identity of an HCP service principal, so that it can push build
  * metadata to an HCP Packer registry and read from one (#584). Independent of the
@@ -43,30 +79,16 @@ export class HcpRegistryCredentials {
     /** @param writeTrackedFile writes a file only the agent's user can read, and deletes it after the command. */
     constructor(private readonly writeTrackedFile: (prefix: string, ext: string, content: string) => string) { }
 
-    /**
-     * Does nothing unless a connection is named.
-     *
-     * The project is required. Without HCP_PROJECT_ID, Packer uses the oldest project the
-     * service principal can see and only writes a log line about it.
-     */
+    /** Does nothing unless a connection is named. */
     public async apply(): Promise<void> {
-        const serviceName = tasks.getInput('environmentServiceNameHCP', false);
-        if (!serviceName) return;
-
-        const projectOverride = tasks.getInput('hcpProjectId', false);
-        const projectId = projectOverride
-            ? assertIdentityValue(projectOverride, "Input 'hcpProjectId'", HCP_PROJECT_ID_PATTERN, 'HCP project ID (a UUID)')
-            : requireIdentityField(serviceName, 'projectId', { pattern: HCP_PROJECT_ID_PATTERN, description: 'HCP project ID (a UUID)' });
-
-        const scheme = tasks.getInput('environmentAuthSchemeHCP', false) || 'ServiceConnection';
-        if (scheme === 'WorkloadIdentityFederation') {
-            await this.applyWorkloadIdentity(serviceName);
-        } else if (scheme === 'ServiceConnection') {
-            this.applyClientSecret(serviceName);
+        const identity = readHcpIdentity();
+        if (!identity) return;
+        if ('provider' in identity) {
+            await this.applyWorkloadIdentity(identity.serviceName, identity.provider);
         } else {
-            throw new Error(`Unrecognized authorization scheme '${scheme}' for input 'environmentAuthSchemeHCP'. Valid values: ServiceConnection, WorkloadIdentityFederation`);
+            this.applyClientSecret(identity.clientId, identity.clientSecret);
         }
-        EnvironmentVariableHelper.setEnvironmentVariable('HCP_PROJECT_ID', projectId, false, true);
+        EnvironmentVariableHelper.setEnvironmentVariable('HCP_PROJECT_ID', identity.projectId, false, true);
         this.forgetAccessToken();
     }
 
@@ -78,11 +100,7 @@ export class HcpRegistryCredentials {
         this.cached = undefined;
     }
 
-    private applyClientSecret(serviceName: string): void {
-        const clientId = requireIdentityField(serviceName, 'username');
-        const clientSecret = requireSecretField(serviceName, 'password');
-        tasks.setSecret(clientSecret);
-
+    private applyClientSecret(clientId: string, clientSecret: string): void {
         neutralizeEnvironmentVariables([...HCP_REDIRECTING_ENV, 'HCP_CRED_FILE'], 'HCP');
         EnvironmentVariableHelper.setEnvironmentVariable('HCP_CLIENT_ID', clientId, false, true);
         EnvironmentVariableHelper.setEnvironmentVariable('HCP_CLIENT_SECRET', clientSecret, true, true);
@@ -90,9 +108,7 @@ export class HcpRegistryCredentials {
     }
 
     /** Packer exchanges the Azure DevOps token for an HCP access token itself, as this file tells it to. */
-    private async applyWorkloadIdentity(serviceName: string): Promise<void> {
-        const provider = assertIdentityValue(tasks.getInput('hcpWorkloadProviderResourceName', false), "Input 'hcpWorkloadProviderResourceName'",
-            HCP_PROVIDER_PATTERN, 'resource name (iam/project/<project ID>/service-principal/<name>/workload-identity-provider/<name>)');
+    private async applyWorkloadIdentity(serviceName: string, provider: string): Promise<void> {
         const tokenFile = this.writeTrackedFile('hcp-oidc-token', 'jwt', await requestToken(serviceName));
         const credentialFile = this.writeTrackedFile('hcp-credentials', 'json', JSON.stringify({
             scheme: 'workload',
@@ -142,7 +158,8 @@ export class HcpRegistryCredentials {
     }
 }
 
-async function requestToken(serviceName: string): Promise<string> {
+/** Requests the Azure DevOps token that HCP exchanges for an access token. */
+export async function requestToken(serviceName: string): Promise<string> {
     const token = await generateIdToken(serviceName);
     tasks.setSecret(token);
     return token;
