@@ -156,14 +156,13 @@ const HASHICORP_EGRESS_MESSAGES: EgressHostMessages = {
 };
 
 /**
- * Reads and validates registryUrl: must parse as a well-formed absolute URL, use
+ * Reads and validates registryUrl: must parse as a well-formed absolute URL and use
  * HTTPS (task.json's helpMarkDown already promises this; previously nothing enforced
- * it before the raw string was interpolated into request paths — see #139), and name
- * a host this task is authorized to reach (#330). Returns the input with any trailing
- * slash(es) stripped so `${registryUrl}/terraform/...` concatenation never produces a
- * double slash.
+ * it before the raw string was interpolated into request paths — see #139). Returns the
+ * input with any trailing slash(es) stripped so `${registryUrl}/terraform/...`
+ * concatenation never produces a double slash. Needs no network.
  */
-async function getValidatedRegistryUrl(): Promise<string> {
+function getRegistryUrl(): string {
     const registryUrl = readUrlInput("registryUrl", true);
     // Credentials in registryUrl are refused below. Mask them first, so that no
     // message about the refusal can show them.
@@ -175,8 +174,12 @@ async function getValidatedRegistryUrl(): Promise<string> {
     // API path onto this value and '?' or '#' in the base would silently
     // retarget the request. Userinfo is refused because it never worked: fetch
     // rejects any URL that carries credentials (#579).
-    assertPlainUrlBase('registryUrl', registryUrl, 'reject');
-    const parsed = new URL(registryUrl);
+    return assertPlainUrlBase('registryUrl', registryUrl, 'reject').replace(/\/+$/, '');
+}
+
+/** getRegistryUrl() for a download: its host is also looked up, and must be one this task may reach (#330). */
+async function getValidatedRegistryUrl(): Promise<string> {
+    const registryUrl = getRegistryUrl();
     // #330: authorize registryUrl's OWN host, matching what the mirror source does
     // to mirrorBaseUrl. Previously this guard was applied only to the download_url
     // the registry hands back, which cannot cover the two requests made BEFORE any
@@ -184,19 +187,20 @@ async function getValidatedRegistryUrl(): Promise<string> {
     // went to whatever host the operator named — including the cloud metadata
     // service.
     //
-    // Authorizing here rather than at the call sites means every present and future
-    // consumer of this URL inherits the check; there is no way to obtain the
-    // validated URL without having passed it.
+    // Use this wherever a request follows. getRegistryUrl() is for checking the input before
+    // the cache is consulted, and for resolveVersionFromRegistry(), which authorizes the
+    // host itself before its request.
     //
     // Default (registryAllowedHosts empty) is the baseline private/reserved refusal,
     // so an ordinary public registry is unaffected; an operator whose registry
     // legitimately lives on a private address pins it explicitly, exactly as the
     // mirror source requires.
-    await assertEgressHostAllowed(parsed.hostname, registryHostAllowlist(parsed.hostname), REGISTRY_EGRESS_MESSAGES);
-    return registryUrl.replace(/\/+$/, '');
+    const { hostname } = new URL(registryUrl);
+    await assertEgressHostAllowed(hostname, registryHostAllowlist(hostname), REGISTRY_EGRESS_MESSAGES);
+    return registryUrl;
 }
 
-/** As getValidatedRegistryUrl(): an https base with no query, fragment or credentials. */
+/** As getRegistryUrl(): an https base with no query, fragment or credentials. */
 function getValidatedMirrorBaseUrl(): string {
     const mirrorBaseUrl = readUrlInput("mirrorBaseUrl", true);
     maskOperatorUrlCredentials(mirrorBaseUrl);
@@ -239,7 +243,9 @@ export async function downloadPacker(inputVersion: string): Promise<string> {
     let resolvedVersion: string;
     switch (downloadSource) {
         case "registry": {
-            const registryUrl = await getValidatedRegistryUrl();
+            // Not getValidatedRegistryUrl(): looking the host up here made a version that is
+            // already cached fail on an agent that is offline.
+            const registryUrl = getRegistryUrl();
             const mirrorName = getValidatedMirrorName();
             resolvedVersion = await resolveVersionFromRegistry(inputVersion, registryUrl, mirrorName, hostname =>
                 assertEgressHostAllowed(hostname, registryHostAllowlist(hostname), REGISTRY_EGRESS_MESSAGES));
@@ -396,9 +402,7 @@ async function resolveVersionFromRegistry(inputVersion: string, registryUrl: str
     // registryUrl may embed basic-auth userinfo; mask it before it can reach a log
     // via latestUrl in the console line or error below.
     maskOperatorUrlCredentials(registryUrl);
-    // getValidatedRegistryUrl() already authorized this host, but that is a property
-    // of the caller's ordering rather than of this request. Re-asserting here keeps
-    // the guarantee local and machine-checkable (#330).
+    // The only check of this host before the request below (#330).
     await authorizeHost(new URL(registryUrl).hostname);
     console.log(tasks.loc("ResolvingLatestFromRegistry", redactUrlUserInfo(registryUrl)));
     const latestUrl = `${registryUrl}/terraform/binaries/${mirrorName}/versions/latest`;

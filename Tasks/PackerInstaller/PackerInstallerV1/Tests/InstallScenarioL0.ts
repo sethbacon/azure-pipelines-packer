@@ -104,6 +104,23 @@ const ROWS: Row[] = [
         what: 'forceOnlineReverification fails when the source is unreachable',
         inputs: { ...MIRROR, forceOnlineReverification: 'true' }, cached: SIGNED, offline: true, fails: 'CachedToolReverificationSourceUnreachable',
     },
+    // --- registryUrl on a cache hit ---
+    { what: 'an offline agent uses a verified cached version from a registry it cannot look up', inputs: REGISTRY, cached: SIGNED, offline: true, never: 'JSON:' },
+    { what: 'the same with a checksum-only entry from that registry', inputs: REGISTRY, cached: { signed: false, sources: ['registry:https://registry.example.com#packer'] }, offline: true, never: 'JSON:' },
+    { what: 'a cached version that must be verified again is used when the registry cannot be looked up', inputs: REGISTRY, cached: WEAKER, warns: 'getaddrinfo ENOTFOUND registry.example.com', never: 'JSON:' },
+    { what: 'latest still needs the registry', inputs: { ...REGISTRY, packerVersion: 'latest' }, cached: SIGNED, fails: 'getaddrinfo ENOTFOUND registry.example.com', never: 'JSON:' },
+    {
+        what: 'latest does not ask a registry on a private address',
+        inputs: { ...REGISTRY, packerVersion: 'latest' }, dns: { 'registry.example.com': '10.0.0.5' }, cached: SIGNED, latest: '1.12.0', fails: 'RegistryDownloadHostIsPrivate registry.example.com', never: 'JSON:',
+    },
+    {
+        what: 'a re-check does not ask a registry on a private address, and does not count it as unreachable',
+        inputs: REGISTRY, dns: { 'registry.example.com': '10.0.0.5' }, cached: WEAKER, ...STORAGE, fails: 'RegistryDownloadHostIsPrivate registry.example.com', never: 'JSON:',
+    },
+    {
+        what: 'credentials in registryUrl are refused on a cache hit too',
+        inputs: { ...REGISTRY, registryUrl: 'https://svc:s3cr3t-value@registry.example.com' }, cached: SIGNED, fails: 'registryUrl must not carry user:password@',
+    },
     // --- a source that answers, but with something that cannot be used, is not unreachable (#334) ---
     { what: 'a cache hit fails when the signature file is a login page', inputs: {}, cached: WEAKER, signatureFile: LOGIN_PAGE, fails: 'could not be read as a signature' },
     { what: 'a cache hit fails when the registry gives a malformed checksum', ...REGISTRY_HIT, ...STORAGE, sha256: 'not-a-checksum', fails: 'malformed sha256', never: 'DOWNLOADED:' },
