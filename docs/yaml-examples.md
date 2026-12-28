@@ -865,7 +865,7 @@ These inputs of `PipelinePacker@1` are not in an example above:
 | Input | Command or provider | What it does |
 | --- | --- | --- |
 | `workingDirectory` | all | Folder in which Packer runs. The default is the root of the repository |
-| `syntaxOnly` | `validate` | Checks only the syntax (`-syntax-only`) |
+| `syntaxOnly` | `validate` | Checks only the syntax (`-syntax-only`), including that of the variable files. Does not sign in, so it needs no service connection |
 | `exceptBuilds` | `build` | Skips these builds (`-except`), the opposite of `onlyBuilds` |
 | `parallelBuilds` | `build` | How many builds run at the same time (`-parallel-builds`) |
 | `onError` | `build` | What Packer does when a build fails: `cleanup`, `abort` or `run-cleanup-provisioner` (`-on-error`) |
