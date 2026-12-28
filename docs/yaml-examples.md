@@ -774,7 +774,7 @@ stages:
 
 ## Chaining a built image into Terraform
 
-When the `build` step has a `manifestFile`, the last build's artifact id is published as the output variable `artifactId`. An output variable is read through the **name of the step** that set it, so give the build step a `name:` and use `$(<step name>.artifactId)`. Pass it to a downstream Terraform task (e.g. the sibling [Pipeline Tasks for Terraform](https://github.com/sethbacon/azure-pipelines-terraform) extension):
+When the `build` step has a `manifestFile`, the artifact id of the image is published as the output variable `artifactId`. An output variable is read through the **name of the step** that set it, so give the build step a `name:` and use `$(<step name>.artifactId)`. Pass it to a downstream Terraform task (e.g. the sibling [Pipeline Tasks for Terraform](https://github.com/sethbacon/azure-pipelines-terraform) extension):
 
 ```yaml
   - task: PipelinePacker@1
@@ -793,6 +793,8 @@ When the `build` step has a `manifestFile`, the last build's artifact id is publ
       environmentServiceNameAzureRM: 'my-azure-connection'
       commandOptions: '-var "image_id=$(imageBuild.artifactId)"'
 ```
+
+**If the template builds several images**, use `artifactId_<build name>`, for example `$(imageBuild.artifactId_ubuntu)` for `source "azure-arm" "ubuntu"`. The build name is the second label of the `source` block, or the `name` that the `build` block gives it. `artifactId` is then the image that finished last. Builds run in parallel, so that can be another image on the next run, and the task warns about it. When two `build` blocks use the same source, give one of them its own `name`, or neither gets a variable.
 
 `manifestFilePath` (from `build`) and `fixFilePath` (from `fix`) are output variables too and are read the same way, for example `$(imageBuild.manifestFilePath)`.
 
