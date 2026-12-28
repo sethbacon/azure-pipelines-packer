@@ -25,6 +25,8 @@ Runs any Packer CLI command — `init`, `validate`, `build`, `fmt`, `inspect`, `
 | `vsphere` | vSphere/vCenter service connection (username + password) |
 | `none` | No cloud credentials — for Docker, QEMU, VirtualBox, VMware, Hyper-V, and Vagrant builders |
 
+With any provider, an optional HCP service connection lets Packer push build metadata to an HCP Packer registry.
+
 ## Example
 
 ```yaml

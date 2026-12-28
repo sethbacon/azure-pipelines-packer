@@ -9,6 +9,7 @@ import { applyPassthroughEnvironmentVariables } from './environment-variable-pol
 import { getSecureVarFileArgs } from './secure-file-loader';
 import { assertPluginSource, assertPluginVersion, assertPositional } from './positional-arguments';
 import { isJsonTemplate, replaceFile } from './fix-output';
+import { applyHcpRegistryCredentials } from './hcp-registry-credentials';
 import { EnvironmentVariableHelper, generateIdToken, getBoolInputDefaultTrue, readSecretInput, readUrlInput } from '@4cloudguru/pipeline-task-ado';
 import tasks = require('azure-pipelines-task-lib/task');
 import path = require('path');
@@ -515,6 +516,8 @@ export abstract class BasePackerCommandHandler {
         // handleProvider() may contribute `-var` entries (see providerVarArgs),
         // and Go's flag parser stops at the first non-flag argument -- so the
         // template path is appended last, after the provider has run.
+        // First, because a provider may run `packer inspect`, which reads HCP data sources.
+        applyHcpRegistryCredentials();
         await this.handleProvider(command);
         this.applyProviderVarArgs(tool);
         tool.arg(this.getTemplatePath());
@@ -560,6 +563,8 @@ export abstract class BasePackerCommandHandler {
 
         // Template path last: handleProvider() may contribute `-var` entries and
         // Go's flag parser stops at the first non-flag argument.
+        // First, because a provider may run `packer inspect`, which reads HCP data sources.
+        applyHcpRegistryCredentials();
         await this.handleProvider(command);
         this.applyProviderVarArgs(tool);
         tool.arg(this.getTemplatePath());
@@ -614,6 +619,8 @@ export abstract class BasePackerCommandHandler {
         const command = this.createBaseCommand("inspect");
         const tool = this.packerToolHandler.createToolRunner(command);
 
+        // Inspect runs data sources, including the HCP Packer ones, and hides their errors.
+        applyHcpRegistryCredentials();
         this.applyCommandOptions(tool);
         tool.arg(this.getTemplatePath());
 
@@ -628,6 +635,8 @@ export abstract class BasePackerCommandHandler {
 
         // Template path last: handleProvider() may contribute `-var` entries and
         // Go's flag parser stops at the first non-flag argument.
+        // First, because a provider may run `packer inspect`, which reads HCP data sources.
+        applyHcpRegistryCredentials();
         await this.handleProvider(command);
         this.applyProviderVarArgs(tool);
         tool.arg(this.getTemplatePath());
@@ -774,6 +783,8 @@ export abstract class BasePackerCommandHandler {
         // the same reason the other three place it before getTemplatePath().
         const target = lastArgument(`${customCommand} ${readUrlInput("commandOptions") || ''}`);
         this.credentialTemplate = target && fs.existsSync(path.resolve(command.workingDirectory || '.', target)) ? target : null;
+        // First, because a provider may run `packer inspect`, which reads HCP data sources.
+        applyHcpRegistryCredentials();
         await this.handleProvider(command);
         this.applyProviderVarArgs(tool);
 

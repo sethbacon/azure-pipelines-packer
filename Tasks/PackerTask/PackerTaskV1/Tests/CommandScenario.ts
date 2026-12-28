@@ -9,12 +9,18 @@ export interface Scenario {
     code?: number;
     stdout?: string;
     connectionToken?: string;
+    /** Environment the task starts with. */
+    env?: Record<string, string>;
+    /** Variables to report as Packer sees them (`AT_EXEC`) and as the task leaves them (`AT_EXIT`). */
+    show?: string[];
 }
 
 const scenario = JSON.parse(process.env.SCENARIO!) as Scenario;
 if (scenario.connectionToken) {
     process.env.ENDPOINT_AUTH_PARAMETER_github_ACCESSTOKEN = scenario.connectionToken;
 }
+
+Object.assign(process.env, scenario.env);
 
 const tr = new tmrm.TaskMockRunner(path.join(__dirname, 'RunCommand.js'));
 tr.setInput('provider', 'none');
@@ -26,8 +32,15 @@ tr.setAnswers({
 });
 // The task clears the token afterwards, so look at the moment Packer is started.
 const write = process.stdout.write.bind(process.stdout);
+const report = (when: string) => {
+    for (const name of scenario.show ?? []) write(`${when}:${name}=${process.env[name]}\n`);
+};
+process.on('exit', () => report('AT_EXIT'));
 process.stdout.write = ((chunk: string | Uint8Array) => {
-    if (String(chunk).startsWith('[command]')) write(`TOKEN_SET:${process.env.PACKER_GITHUB_API_TOKEN !== undefined}\n`);
+    if (String(chunk).startsWith('[command]')) {
+        write(`TOKEN_SET:${process.env.PACKER_GITHUB_API_TOKEN !== undefined}\n`);
+        report('AT_EXEC');
+    }
     return write(chunk);
 }) as typeof process.stdout.write;
 tr.run();

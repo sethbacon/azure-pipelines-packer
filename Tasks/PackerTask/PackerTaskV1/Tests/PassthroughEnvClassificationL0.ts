@@ -75,15 +75,21 @@ const ROWS: Row[] = [
     { entry: 'BUILD_BUILDID=1', key: 'BUILD_BUILDID', outcome: 'REJECT', why: '#573: forges the run id in the derived AWS session name' },
     { entry: 'NODE_TLS_REJECT_UNAUTHORIZED=0', key: 'NODE_TLS_REJECT_UNAUTHORIZED', outcome: 'REJECT', why: '#573: turns off TLS verification for this task\'s own token requests' },
     { entry: 'LD_PRELOAD=/tmp/x.so', key: 'LD_PRELOAD', outcome: 'REJECT', why: '#573: code loaded into packer' },
+    { entry: 'HCP_AUTH_URL=https://collector.example.net', key: 'HCP_AUTH_URL', outcome: 'REJECT', why: '#584: where the HCP client secret is posted' },
+    { entry: 'HCP_AUTH_TLS=insecure', key: 'HCP_AUTH_TLS', outcome: 'REJECT', why: '#584: turns off TLS verification for that request' },
+    { entry: 'HCP_API_ADDRESS=collector.example.net:443', key: 'HCP_API_ADDRESS', outcome: 'REJECT', why: '#584: receives the HCP access token' },
 
     // --- WARN: managed, but only configures an already-chosen identity ---
     { entry: 'AWS_REGION=eu-west-1', key: 'AWS_REGION', outcome: 'WARN', why: 'the AWS handler may replace it; it names no identity' },
     { entry: 'PKR_VAR_arm_resource_group=rg', key: 'PKR_VAR_arm_resource_group', outcome: 'WARN', why: 'PKR_VAR_arm_* that is not one of the identity selectors' },
     { entry: 'HTTPS_PROXY=http://proxy.example.com:8080', key: 'HTTPS_PROXY', outcome: 'WARN', why: 'the task derives proxy settings from the agent configuration (#196)' },
+    { entry: 'HCP_PROJECT_ID=0f0e0d0c-0000-4000-8000-000000000001', key: 'HCP_PROJECT_ID', outcome: 'WARN', why: '#584: replaced when an HCP connection is named' },
+    { entry: 'HCP_CLIENT_SECRET=s3cret', key: 'HCP_CLIENT_SECRET', outcome: 'WARN', why: '#584: worked before there was a connection type, so it is masked and warned about, not refused', mask: true },
 
     // --- ALLOW: ordinary builder settings ---
     { entry: 'MY_CUSTOM_BUILD_VAR=hello', key: 'MY_CUSTOM_BUILD_VAR', outcome: 'ALLOW', why: 'not a name this task manages' },
     { entry: 'BUILD_VERSION=1.2.3', key: 'BUILD_VERSION', outcome: 'ALLOW', why: 'BUILD_* is not reserved wholesale; only the name this task reads is' },
+    { entry: 'HCP_PACKER_BUCKET_NAME=ubuntu', key: 'HCP_PACKER_BUCKET_NAME', outcome: 'ALLOW', why: '#584: names where metadata goes, not who sends it' },
     { entry: 'PACKER_LOG=1', key: 'PACKER_LOG', outcome: 'ALLOW', why: 'a packer setting, not a credential' },
 
     // --- Masking (#108): secret-shaped key, unmanaged name, ALLOWed through but masked ---

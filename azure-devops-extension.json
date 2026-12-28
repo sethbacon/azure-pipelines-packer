@@ -368,6 +368,65 @@
                     }
                 ]
             }
+        },
+        {
+            "id": "hcp-service-endpoint",
+            "description": "Credentials for an HCP Packer registry",
+            "type": "ms.vss-endpoint.service-endpoint-type",
+            "targets": [
+                "ms.vss-endpoint.endpoint-types"
+            ],
+            "properties": {
+                "name": "PTPHCPServiceEndpoint",
+                "displayName": "Pipeline HCP for Packer",
+                "helpMarkDown": "Key of a HashiCorp Cloud Platform service principal that can write to an HCP Packer registry (the Contributor role on the project).",
+                "url": {
+                    "displayName": "Server Url",
+                    "helpText": "HCP portal",
+                    "value": "https://portal.cloud.hashicorp.com/",
+                    "isVisible": "false"
+                },
+                "authenticationSchemes": [
+                    {
+                        "type": "ms.vss-endpoint.endpoint-auth-scheme-basic",
+                        "inputDescriptors": [
+                            {
+                                "id": "username",
+                                "name": "Client ID",
+                                "description": "Client ID of the service principal key",
+                                "inputMode": "textbox",
+                                "isConfidential": false,
+                                "validation": {
+                                    "isRequired": true,
+                                    "dataType": "string"
+                                }
+                            },
+                            {
+                                "id": "password",
+                                "name": "Client secret",
+                                "description": "Client secret of the service principal key",
+                                "inputMode": "passwordbox",
+                                "isConfidential": true,
+                                "validation": {
+                                    "isRequired": true,
+                                    "dataType": "string"
+                                }
+                            },
+                            {
+                                "id": "projectId",
+                                "name": "Project ID",
+                                "description": "ID (UUID) of the HCP project that holds the registry. A pipeline can choose another with hcpProjectId.",
+                                "inputMode": "textbox",
+                                "isConfidential": false,
+                                "validation": {
+                                    "isRequired": true,
+                                    "dataType": "string"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            }
         }
     ]
 }

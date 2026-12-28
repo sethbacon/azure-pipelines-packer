@@ -379,7 +379,11 @@ Use `provider: 'none'` for builders that need no cloud credentials. Pass any bui
 
 ### build with HCP Packer
 
-The task has no HCP Packer inputs yet. Packer reads the credentials of an HCP service principal from the environment, so map them on the step, with the secret in a secret variable. This works with any `provider`.
+An HCP service connection lets Packer push build metadata to an [HCP Packer registry](https://developer.hashicorp.com/hcp/docs/packer). It is separate from `provider`, so it works next to any of them.
+
+1. In HCP, create a service principal with the Contributor role on the project that holds the registry, and generate a key for it.
+2. In Azure DevOps, create a **Pipeline HCP for Packer** service connection with the key's client ID and client secret, and the ID of the HCP project.
+3. Name the connection on the step:
 
 ```yaml
 - task: PipelinePacker@1
@@ -387,14 +391,27 @@ The task has no HCP Packer inputs yet. Packer reads the credentials of an HCP se
     command: 'build'
     provider: 'aws'
     environmentServiceNameAWS: 'my-aws-service-connection'
+    environmentServiceNameHCP: 'my-hcp-service-connection'
     templatePath: './images/ubuntu'
-  env:
-    HCP_CLIENT_ID: $(hcpClientId)
-    HCP_CLIENT_SECRET: $(hcpClientSecret)
-    HCP_PROJECT_ID: $(hcpProjectId)
 ```
 
-The bucket and its labels go in the template's [`hcp_packer_registry`](https://developer.hashicorp.com/packer/docs/templates/hcl_templates/blocks/build/hcp_packer_registry) block. Set `HCP_PROJECT_ID` even if the service principal can see only one project, so that a wider role later does not change where the metadata goes. Use `env`, not the `environmentVariables` input, which is not meant for secrets.
+The bucket and its labels go in the template's [`hcp_packer_registry`](https://developer.hashicorp.com/packer/docs/templates/hcl_templates/blocks/build/hcp_packer_registry) block. Before Packer 1.12.1 it belongs inside the `build` block instead:
+
+```hcl
+hcp_packer_registry {
+  bucket_name = "ubuntu"
+  description = "Hardened Ubuntu base image"
+}
+
+build {
+  sources = ["source.amazon-ebs.ubuntu"]
+}
+```
+
+- **Packer 1.9.1 or later is required**, because older versions ignore `HCP_PROJECT_ID`.
+- `hcpProjectId` selects another project for one step, if the service principal has access to it.
+- `build`, `validate`, `inspect`, `console` and `custom` get the credentials. `inspect` and `console` use them when the template reads from the registry, for example with the `hcp-packer-artifact` data source, but Packer does not report a failed sign-in for these two. `validate` uses them only with `-evaluate-datasources` in `commandOptions`.
+- The task passes the connection to Packer as `HCP_CLIENT_ID`, `HCP_CLIENT_SECRET` and `HCP_PROJECT_ID`, and removes them after the command. Without a connection it leaves these variables alone, so a pipeline that maps them with `env` on the step still works. When you map them yourself, always set `HCP_PROJECT_ID`: it is mandatory if the service principal belongs to one project, and otherwise Packer uses the oldest project it can see. Do not use the `environmentVariables` input, which is not meant for secrets.
 
 ### plugins
 
