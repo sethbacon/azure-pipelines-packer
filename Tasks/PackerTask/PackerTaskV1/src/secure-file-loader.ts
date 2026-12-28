@@ -33,7 +33,7 @@ export class SecureFileLoader implements ISecureFileLoader {
         // The secure file (which may carry secrets in a .pkrvars file) is
         // downloaded by the upstream library with default (typically 0644)
         // permissions and never tightened, unlike this task's own secret temp
-        // files (secure-temp.ts). Chmod it to 0600 before packer ever sees it (#103).
+        // files (temp-secret-file-manager.ts). Chmod it to 0600 before packer ever sees it (#103).
         tightenFilePermissions(filePath);
         tasks.debug(`Secure file downloaded to: ${filePath}`);
         return filePath;

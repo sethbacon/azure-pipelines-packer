@@ -103,6 +103,34 @@ describe('hcp_promote (#584)', function () {
         assert.deepStrictEqual(secrets, ['ado-id-token', 'exchanged-access-token']);
     });
 
+    describe('HCP_GEOGRAPHY, which Packer reads too', () => {
+        const ambient = process.env.HCP_GEOGRAPHY;
+        afterEach(() => { if (ambient === undefined) delete process.env.HCP_GEOGRAPHY; else process.env.HCP_GEOGRAPHY = ambient; });
+
+        it('eu sends every request to the European addresses', async () => {
+            process.env.HCP_GEOGRAPHY = 'eu';
+            await assignVersionToChannel();
+            Object.assign(inputs, { environmentAuthSchemeHCP: 'WorkloadIdentityFederation', hcpWorkloadProviderResourceName: PROVIDER });
+            await assignVersionToChannel();
+            assert.deepStrictEqual(sent.map(({ url }) => url.origin), [
+                'https://auth.idp.eu.hashicorp.com', 'https://api.cloud.eu.hashicorp.com', 'https://api.cloud.eu.hashicorp.com',
+                'https://api.cloud.eu.hashicorp.com', 'https://api.cloud.eu.hashicorp.com', 'https://api.cloud.eu.hashicorp.com',
+            ]);
+        });
+
+        it('us is the default', async () => {
+            process.env.HCP_GEOGRAPHY = 'us';
+            await assignVersionToChannel();
+            assert.strictEqual(sent[0].url.origin, 'https://auth.idp.hashicorp.com');
+        });
+
+        it('any other value is refused before anything is sent', async () => {
+            process.env.HCP_GEOGRAPHY = 'https://example.net';
+            await assert.rejects(assignVersionToChannel(), /HCP_GEOGRAPHY is "https:\/\/example\.net"\. Valid values: us, eu/);
+            assert.deepStrictEqual(sent, []);
+        });
+    });
+
     const INPUTS: { what: string; inputs: Record<string, string>; error: RegExp }[] = [
         { what: 'no connection', inputs: { environmentServiceNameHCP: '' }, error: /'environmentServiceNameHCP' is required/ },
         { what: 'no bucket', inputs: { hcpBucketName: '' }, error: /^Error: hcpBucketName '' is not a valid/ },

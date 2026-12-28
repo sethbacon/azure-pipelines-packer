@@ -21,12 +21,11 @@ async function verifyPacker() {
     const packerTool: ToolRunner = tasks.tool(packerPath);
     packerTool.arg("version");
     // Not even this output may run agent commands: the task is allowed to change PATH (#625).
-    return packerTool.exec({ externalOutput: { source: 'childProcess' } } as IExecOptions);
+    // CHECKPOINT_DISABLE, because `packer version` otherwise asks HashiCorp for the newest one.
+    return packerTool.exec({ externalOutput: { source: 'childProcess' }, env: { ...process.env, CHECKPOINT_DISABLE: '1' } } as IExecOptions);
 }
 
 async function run() {
-    tasks.setResourcePath(path.join(__dirname, '..', 'task.json'));
-
     // Suite-scope residual of azure-pipelines-terraform#1113 finding 1: this task
     // writes no sensitive temp file, so cleanup() is a deliberate no-op -- the
     // handler is still registered so a cancelled run dies promptly instead of
@@ -54,6 +53,9 @@ async function run() {
         tasks.setResult(tasks.TaskResult.Failed, `Unhandled rejection: ${reason instanceof Error ? reason.message : String(reason)}`);
         process.exit(1);
     });
+
+    // After the handlers, so that they also cover a failure in here.
+    tasks.setResourcePath(path.join(__dirname, '..', 'task.json'));
 
     try {
         await configurePacker();

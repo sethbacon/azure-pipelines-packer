@@ -67,12 +67,14 @@ describe('index.ts SIGTERM/SIGINT registration -- re-raise after (no-op) cleanup
   let removeListenerCalls: Array<{ event: string; handler: any }>;
   let killCalls: Array<{ pid: number; signal: string }>;
   let exitCalls: number[];
+  let registeredBeforeResources: string[] | undefined;
 
   beforeEach(() => {
     onCalls = [];
     removeListenerCalls = [];
     killCalls = [];
     exitCalls = [];
+    registeredBeforeResources = undefined;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     p.on = (event: string, handler: any) => {
@@ -98,7 +100,10 @@ describe('index.ts SIGTERM/SIGINT registration -- re-raise after (no-op) cleanup
     };
     // No-op: see the file header for why the real one must never run here.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (tasks as any).setResourcePath = () => { /* stubbed for this test file */ };
+    (tasks as any).setResourcePath = (file: string) => {
+      // The tool library also calls this, for its own file, when it is loaded for the first time.
+      if (file.endsWith('task.json')) registeredBeforeResources ??= onCalls.map(c => c.event);
+    };
 
     delete require.cache[indexModulePath];
   });
@@ -131,6 +136,11 @@ describe('index.ts SIGTERM/SIGINT registration -- re-raise after (no-op) cleanup
     assert.ok(calls.length > 0, `index.ts must register a ${event} listener on load`);
     return calls[calls.length - 1].handler;
   }
+
+  it('all four handlers are registered before the resource file is read, which can fail', () => {
+    loadIndex();
+    assert.deepStrictEqual(registeredBeforeResources, ['SIGTERM', 'SIGINT', 'uncaughtException', 'unhandledRejection']);
+  });
 
   it('SIGTERM: the handler removes itself and re-raises the signal', () => {
     loadIndex();
