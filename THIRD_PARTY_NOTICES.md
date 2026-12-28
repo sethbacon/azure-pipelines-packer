@@ -122,6 +122,16 @@ SOFTWARE.
 
 ---
 
+## Packer icon
+
+**Source:** https://github.com/hashicorp/design-system/blob/main/packages/flight-icons/svg/packer-color-24.svg
+**Used by:** `images/icon.png` and the `icon.png` of both tasks (converted to PNG, otherwise unchanged)
+**License:** Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/)
+
+The Packer logo is a trademark of HashiCorp. The license does not grant rights to the trademark.
+
+---
+
 ## Architecture influences (no code copied)
 
 This extension's task/handler architecture was modelled on its sibling
