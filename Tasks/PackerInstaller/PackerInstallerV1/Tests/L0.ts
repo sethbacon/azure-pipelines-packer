@@ -139,6 +139,10 @@ describe('PackerInstaller Test Suite', function () {
                 'src/index.ts must run the post-install `packer version` verification. stdout: ' + tr.stdout
             );
             assert.ok(
+                tr.stdout.includes('EntryPoint test: CHECKPOINT_DISABLE=1 PATH kept=true'),
+                '`packer version` must not contact HashiCorp. stdout: ' + tr.stdout
+            );
+            assert.ok(
                 tr.stdout.includes('##_vso[task.prependpath]/planted') && !tr.stdout.includes('##vso[task.prependpath]/planted'),
                 'what `packer version` prints must not reach the agent as a command (#625). stdout: ' + tr.stdout
             );
@@ -214,7 +218,7 @@ describe('PackerInstaller Test Suite', function () {
             }, tr);
         });
     }
-    expectFailure('CacheHitHashMismatchFail', 'loc_mock_Sha256VerificationFailed');   // #136: cache-hit re-verification catches local tampering/corruption
+    expectFailure('CacheHitHashMismatchFail', 'loc_mock_CachedToolChanged ');   // #136: cache-hit re-verification catches local tampering/corruption
     expectFailure('MirrorMissingChecksumFail', 'the mirror did not publish a SHA256SUMS file');
     expectFailure('MirrorChecksumCapitalTrueFail', 'the mirror did not publish a SHA256SUMS file');  // #331: 'True' from unquoted YAML must keep verification ON
     expectFailure('RegistryMirrorNameInvalidReject', "registryMirrorName '../../etc/passwd' is not a valid URL path segment");

@@ -55,6 +55,10 @@ const ROWS: Row[] = [
     },
     // --- the same for the other sources, and for a redirect ---
     { what: 'a mirror on a private address is refused', inputs: { ...MIRROR, mirrorAllowedHosts: '' }, dns: { 'mirror.example.com': '10.0.0.5' }, fails: 'MirrorDownloadHostIsPrivate mirror.example.com', never: 'DOWNLOADED:' },
+    {
+        what: 'slashes at the end of mirrorBaseUrl are not doubled', inputs: { ...MIRROR, mirrorBaseUrl: 'https://mirror.example.com/packer//' },
+        dns: { 'mirror.example.com': PUBLIC }, prints: 'DOWNLOADED:https://mirror.example.com/packer/1.12.0/', never: 'packer//1.12.0',
+    },
     { what: 'a mirror may not redirect to an unlisted host', inputs: MIRROR, redirect: 'cdn.example.net', fails: 'MirrorDownloadHostNotAllowed cdn.example.net', never: 'DOWNLOADED:https://cdn' },
     { what: 'the default source may not redirect to a private address', inputs: {}, redirect: '169.254.169.254', fails: 'HashiCorpDownloadHostIsPrivate 169.254.169.254', never: 'DOWNLOADED:https://169' },
     // --- a download that fails verification ---

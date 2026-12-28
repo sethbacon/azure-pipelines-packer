@@ -400,7 +400,9 @@ describe('artifact trust (class test #65/#78/#136/#198/#204)', function () {
                     fs.writeFileSync(sidecar, row.record === 'MATCH' ? actualDigest() : row.record);
                 }
                 if (row.expect === 'throws') {
-                    await assert.rejects(verifyCachedBinaryHash(binary), /SHA256|Sha256/);
+                    // Names the folder to delete, and still gives both hashes.
+                    await assert.rejects(verifyCachedBinaryHash(binary), (error: Error) => error.name === 'ChecksumMismatchError'
+                        && error.message.includes(path.dirname(binary)) && error.message.includes(actualDigest()));
                     return;
                 }
                 assert.strictEqual(await verifyCachedBinaryHash(binary), row.expect);

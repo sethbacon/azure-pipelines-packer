@@ -25,7 +25,7 @@
             "label": "Version",
             "defaultValue": "latest",
             "required": true,
-            "helpMarkDown": "The version of Packer to install. Use 'latest' to install the current latest release."
+            "helpMarkDown": "The version of Packer to install. Use 'latest' to install the current latest release. For the HashiCorp and mirror sources, 'latest' is looked up at checkpoint-api.hashicorp.com, so an agent that cannot reach it needs a fixed version."
         },
         {
             "name": "downloadSource",
@@ -174,6 +174,7 @@
         "ForcingOnlineReverification": "Cache hit for %s, and forceOnlineReverification is enabled. Re-downloading the release to re-verify online rather than trusting the recorded hash.",
         "CachedToolReverified": "Cached %s re-verified against the freshly downloaded, verified release; integrity hash recorded for future cache hits.",
         "CachedToolOtherFilesRemoved": "The folder of cached %s held files that are not part of Packer, which were deleted because the folder is put on PATH: %s.",
+        "CachedToolChanged": "The cached Packer in '%s' is not the file that was installed there, so it is not used. Find out what changed it, delete that folder and run the job again. (%s)",
         "CachedToolReverificationMismatch": "Cached %s does not match the freshly downloaded, verified release (verified: %s, cached: %s). The cached copy was either never verified or has been altered since caching; clear the agent's tool cache for this version and re-run.",
         "CachedToolReverificationUnavailable": "Could not re-verify cached %s: %s. Proceeding with the cached executable — expected for offline/air-gapped agents.",
         "CachedToolReverificationSourceUnreachable": "Could not re-verify cached %s: %s. requireOnlineReverification or forceOnlineReverification is enabled, so the task fails rather than trusting the cache entry. Ensure the configured source is reachable, or disable both inputs to fall back to using the cached executable with a warning."

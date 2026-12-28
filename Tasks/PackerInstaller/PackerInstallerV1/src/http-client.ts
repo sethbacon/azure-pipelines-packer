@@ -3,7 +3,7 @@
 //   @4cloudguru/pipeline-task-core, so a fix to it belongs in that package and reaches
 //   both extensions by version bump rather than by editing two files. What is left here
 //   is this task's own wiring, which is NOT expected to match terraform's; see the status
-//   below. Enforced by scripts/check-shared-modules.js.
+//   below. scripts/check-shared-modules.js only requires this header.
 // @shared-module-status: DIVERGED — both extensions now delegate, so the wiring no longer
 //   drifts: the transport comes from @4cloudguru/pipeline-task-core (which took the UNION
 //   of this copy and terraform's three), and the Azure DevOps wiring around it — proxy
