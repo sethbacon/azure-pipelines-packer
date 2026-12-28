@@ -82,9 +82,10 @@ if (scenario.signatureFile === undefined) {
     });
 }
 tr.registerMock('fs', {
+    readdirSync: () => [],
     chmodSync: () => { },
     statSync: () => ({ size: 100 }),
-    existsSync: (p: string) => p === '/tmp/packer-cached/packer.sha256',
+    existsSync: (p: string) => p === '/tmp/packer-cached.packer.sha256',
     readFileSync: (p: string) => {
         if (p.endsWith('.sha256')) return HASH;
         if (p.endsWith('.trust.json')) return JSON.stringify({ sha256: HASH, ...scenario.cached });

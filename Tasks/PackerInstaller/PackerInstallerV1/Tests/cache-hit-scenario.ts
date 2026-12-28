@@ -30,12 +30,13 @@ export function runCacheHit(options: {
         verifyGpgSignature: async () => { console.log('GPG_CHECKED'); return true; },
     });
     tr.registerMock('fs', {
+        readdirSync: () => [],
         chmodSync: () => { },
         statSync: () => ({ size: 100 }),
-        existsSync: (p: string) => p === '/tmp/packer-cached/packer.sha256',
+        existsSync: (p: string) => p === '/tmp/packer-cached.packer.sha256',
         readFileSync: (p: string) => {
-            if (p === '/tmp/packer-cached/packer.sha256') return RECORDED;
-            if (p === '/tmp/packer-cached/packer.trust.json') {
+            if (p === '/tmp/packer-cached.packer.sha256') return RECORDED;
+            if (p === '/tmp/packer-cached.packer.trust.json') {
                 if (!options.trust) throw new Error('ENOENT');
                 return JSON.stringify({ sha256: RECORDED, ...options.trust });
             }

@@ -40,6 +40,9 @@ type Row = { entry: string; key: string; outcome: Outcome; why: string; mask?: b
 const ROWS: Row[] = [
     // --- REJECT: names that select an identity ---
     { entry: 'AWS_ACCESS_KEY_ID=fake', key: 'AWS_ACCESS_KEY_ID', outcome: 'REJECT', why: 'static AWS keys beat the web-identity token file in the SDK credential chain' },
+    { entry: 'AWS_SECRET_ACCESS_KEY=fake', key: 'AWS_SECRET_ACCESS_KEY', outcome: 'REJECT', why: 'the other half of the static pair' },
+    { entry: 'AWS_ACCESS_KEY=fake', key: 'AWS_ACCESS_KEY', outcome: 'REJECT', why: 'an older name for AWS_ACCESS_KEY_ID that the SDK still reads' },
+    { entry: 'AWS_SECRET_KEY=fake', key: 'AWS_SECRET_KEY', outcome: 'REJECT', why: 'an older name for AWS_SECRET_ACCESS_KEY that the SDK still reads' },
     { entry: 'AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/x', key: 'AWS_WEB_IDENTITY_TOKEN_FILE', outcome: 'REJECT', why: 'points the AWS SDK at a token this task did not mint' },
     { entry: 'AWS_ROLE_SESSION_NAME=whatever', key: 'AWS_ROLE_SESSION_NAME', outcome: 'REJECT', why: 'forges the CloudTrail attribution the derived per-run name provides (#197)' },
     { entry: 'GOOGLE_APPLICATION_CREDENTIALS=/tmp/sa.json', key: 'GOOGLE_APPLICATION_CREDENTIALS', outcome: 'REJECT', why: 'replaces the external_account credential file this task writes' },

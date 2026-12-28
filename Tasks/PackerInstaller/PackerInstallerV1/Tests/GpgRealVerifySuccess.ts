@@ -62,6 +62,7 @@ async function main() {
     tr.registerMock('./hashicorp-gpg-key', { HASHICORP_GPG_PUBLIC_KEY: publicKey });
 
     tr.registerMock('fs', {
+        readdirSync: () => [],
         chmodSync: (_path: string, _mode: string) => { },
         readFileSync: (_path: string) => Buffer.from('fake-zip-content')
     });

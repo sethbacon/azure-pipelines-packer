@@ -259,7 +259,7 @@ const FLOW_ROWS: FlowRow[] = [
     },
     {
         fixture: 'CacheHitMarkedForceReverifyPass',
-        what: 'forceOnlineReverification=true escalates online even though the recorded sidecar hash is valid, and still succeeds on a genuine match — the residual #136 reopen names: the sidecar lives beside the binary it protects, so a valid match alone cannot be trusted as an adversarial control',
+        what: 'forceOnlineReverification=true escalates online even though the recorded sidecar hash is valid, and still succeeds on a genuine match — the residual #136 reopen names: the sidecar lives in the same tool cache as the binary it protects, so a valid match alone cannot be trusted as an adversarial control',
         outcome: 'success',
         // Proves this took the FORCED path, not the no-sidecar one it could be
         // confused with if the escalation trigger regressed to only fire on a
@@ -384,7 +384,9 @@ describe('artifact trust (class test #65/#78/#136/#198/#204)', function () {
 
         beforeEach(() => {
             dir = fs.mkdtempSync(path.join(os.tmpdir(), 'artifact-trust-cache-'));
-            binary = path.join(dir, 'packer');
+            // As in the tool cache: the records go beside the 'x64' folder.
+            fs.mkdirSync(path.join(dir, 'x64'));
+            binary = path.join(dir, 'x64', 'packer');
             fs.writeFileSync(binary, 'cached-packer-binary');
         });
         afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
