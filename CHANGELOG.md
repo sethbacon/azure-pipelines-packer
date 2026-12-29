@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.1](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.8.0...v1.8.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* ask for no Azure DevOps permissions, which an administrator must authorize once ([#641](https://github.com/sethbacon/azure-pipelines-packer/issues/641)) ([fb4bdb3](https://github.com/sethbacon/azure-pipelines-packer/commit/fb4bdb33d61f045359f3eaaffa6a2de60598d51b))
+
 ## [1.8.0](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.7.2...v1.8.0) (2026-12-28)
 
 
