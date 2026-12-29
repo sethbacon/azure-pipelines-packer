@@ -237,6 +237,17 @@ The Marketplace publish uses **GitHub OIDC federated to Microsoft Entra** — th
 
 The `marketplace` environment (Settings → Environments) must have at least one required reviewer so every publish gets human approval.
 
+### A release that changes scopes
+
+`scopes` in `azure-devops-extension.json` is empty, and `scripts/check-package-composition.js` keeps it that way. Azure DevOps does not install an update with other scopes by itself, not even one that only removes some: every organization stays on its version, without later fixes, until an administrator authorizes the change. Tested on 2026-12-29 with a private copy of the extension. So change the list only for a reason that is worth this, and say in the title of the commit that an administrator must authorize the update, because the title becomes the changelog entry.
+
+Expect the Marketplace to refuse the automatic upload of such a release. `tfx extension publish` leaves the scope check on unless it gets `--bypass-scope-check`, and the shared publish action does not pass that. Upload the package by hand instead:
+
+1. Wait until `release.yml` has created the draft GitHub Release and waits for the approval of the `marketplace` environment.
+2. Download the `.vsix` from the draft release, and [verify its signature](SECURITY.md#verifying-a-release-artifact).
+3. On the [publisher page](https://marketplace.visualstudio.com/manage/publishers/sethbacon), choose **Update** for the extension, select the file and confirm the message about changed scopes.
+4. When the new version is verified, approve the `marketplace` environment. The publish step finds that version on the Marketplace and completes without an upload.
+
 ## Personal dev publishing
 
 To test a private build in your own Azure DevOps org:

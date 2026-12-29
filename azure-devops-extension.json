@@ -9,9 +9,7 @@
             "id": "Microsoft.VisualStudio.Services"
         }
     ],
-    "scopes": [
-        "vso.build"
-    ],
+    "scopes": [],
     "description": "Install Packer and run Packer commands to build machine images on Azure, AWS, GCP, OCI, vSphere, and local builders, and release them in an HCP Packer registry.",
     "public": false,
     "categories": [

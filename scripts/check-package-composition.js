@@ -30,6 +30,9 @@
 //   6. root assets        — every root asset copied into build/ is named by
 //                           the manifest, so it is packaged and not merely
 //                           composed
+//   7. scopes             — the extension asks for no Azure DevOps permission,
+//                           so that a changed list is a decision and never a
+//                           side effect of another edit
 //
 // Version agreement between azure-devops-extension.json and
 // .release-please-manifest.json lives in check-versions.js, next to the other
@@ -309,6 +312,17 @@ if (manifest) {
           `be declared by a contribution and absent from the .vsix`,
       )
     }
+  }
+
+  // Any change to scopes, a removal included, leaves every organization that has
+  // the extension on its old version until an administrator authorizes the new
+  // list. Tasks use the token of the job and none of these permissions.
+  if (!Array.isArray(manifest.scopes) || manifest.scopes.length > 0) {
+    fail(
+      `${manifestName}: scopes must be [], got ${JSON.stringify(manifest.scopes)} — a changed list stops updates in every ` +
+        `organization until an administrator authorizes it. If the extension really needs a permission, change this ` +
+        `check with it and follow "A release that changes scopes" in CONTRIBUTING.md`,
+    )
   }
 
   // Root assets have the hole the loop above closes for task directories. tfx
