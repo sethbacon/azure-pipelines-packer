@@ -4,11 +4,21 @@
 
 Version 1.8.0 and earlier asked for the Azure DevOps permission **Build (read)**. The tasks never used it, and later versions ask for no permissions. Azure DevOps does not install an update that changes the permissions by itself, not even one that only removes some. Your pipelines keep working on the old version, but they get no later version, security fixes included, until an administrator authorizes the change. This is needed once in each organization:
 
-1. Open **Organization settings** > **Extensions**. The state of **Pipeline Tasks for Packer** is **Pending review**.
-2. Select the extension, then **Review**. The dialog lists **Build (read)** under **Removed**.
-3. Select **Authorize**.
+1. Open **Organization settings** > **Extensions**. The state of **Pipeline Tasks for Packer** is **Pending review**. Select the extension.
 
-The new version is installed right away. The page can show **Build (read)** for a while after that.
+   ![The list of installed extensions. The state of Pipeline Tasks for Packer is Pending review.](images/authorize-1-pending-review.png)
+
+2. Select **Review**. The page still shows the old version as installed, and **Build (read)** as its permission.
+
+   ![The page of the extension with the message that it is requesting authorization of new scopes, and the Review button. Installed version 1.8.0, latest version 1.8.1.](images/authorize-2-review.png)
+
+3. The message speaks of new scopes, but the dialog lists only **Build (read)** under **Removed**. Select **Authorize**.
+
+   ![The dialog that asks to authorize Pipeline Tasks for Packer. It lists Build (read) under Removed.](images/authorize-3-dialog.png)
+
+The new version is installed right away, and the page shows no permissions. If it still shows **Build (read)**, reload it.
+
+![The page of the extension after the authorization. Installed version 1.8.1, marked as the latest, and no permissions.](images/authorize-4-installed.png)
 
 ## "Packer was not found on the agent"
 
