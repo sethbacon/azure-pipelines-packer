@@ -127,7 +127,7 @@ All injected credentials are tracked and cleared in the `finally` block (same `E
 
 ## Extension manifest
 
-`azure-devops-extension.json`: id `pipeline-tasks-packer`, scopes `vso.build`, categories Azure Pipelines, tags (Packer, Azure, AWS, GCP, OCI, vSphere, Image, DevOps), two task contributions, four service-endpoint-type contributions (`PTPAWS`/`PTPGoogleCloud`/`PTPOCI` cloned from the `PTT*` definitions with renamed `properties.name`; new `PTPvSphere` with visible server URL + basic username/password scheme), `overview.md` + screenshots.
+`azure-devops-extension.json`: id `pipeline-tasks-packer`, no scopes (`vso.build` until 1.8.0, never used), categories Azure Pipelines, tags (Packer, Azure, AWS, GCP, OCI, vSphere, Image, DevOps), two task contributions, four service-endpoint-type contributions (`PTPAWS`/`PTPGoogleCloud`/`PTPOCI` cloned from the `PTT*` definitions with renamed `properties.name`; new `PTPvSphere` with visible server URL + basic username/password scheme), `overview.md` + screenshots.
 
 ## Testing
 

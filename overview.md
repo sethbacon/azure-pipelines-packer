@@ -34,6 +34,8 @@ With any provider, an optional HCP service connection (client ID and secret, or 
 - Azure Pipelines agent 4.265.1 or later. The tasks run on Node 24.
 - For the HCP Packer registry, Packer 1.9.3 or later, or 1.14.2 or later with Workload Identity Federation.
 
+The extension asks for no Azure DevOps permissions. Version 1.8.0 and earlier asked for **Build (read)**, which the tasks never used. An organization that has one of those versions gets later versions, security fixes included, only after an administrator [authorizes the change once](https://github.com/sethbacon/azure-pipelines-packer/blob/main/docs/troubleshooting.md#the-extension-stays-on-180-or-an-earlier-version).
+
 ## Example
 
 ```yaml

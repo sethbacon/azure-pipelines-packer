@@ -1,5 +1,15 @@
 # Pipeline Tasks for Packer — Troubleshooting
 
+## The extension stays on 1.8.0 or an earlier version
+
+Version 1.8.0 and earlier asked for the Azure DevOps permission **Build (read)**. The tasks never used it, and later versions ask for no permissions. Azure DevOps does not install an update that changes the permissions by itself, not even one that only removes some. Your pipelines keep working on the old version, but they get no later version, security fixes included, until an administrator authorizes the change. This is needed once in each organization:
+
+1. Open **Organization settings** > **Extensions**. The state of **Pipeline Tasks for Packer** is **Pending review**.
+2. Select the extension, then **Review**. The dialog lists **Build (read)** under **Removed**.
+3. Select **Authorize**.
+
+The new version is installed right away. The page can show **Build (read)** for a while after that.
+
 ## "Packer was not found on the agent"
 
 The command task could not locate the `packer` binary on the `PATH`.
