@@ -19,6 +19,7 @@ tr.setInput('secureVarsFile', 'secure-file-id-partial');
 
 tr.registerMock('azure-pipelines-tasks-securefiles-common/securefiles-common', {
     SecureFileHelpers: class {
+        serverConnection = {};
         async downloadSecureFile(secureFileId: string): Promise<string> {
             console.log('SECUREFILE_DOWNLOADED:' + secureFileId);
             throw new Error('connection lost after the file was written');

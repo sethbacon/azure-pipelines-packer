@@ -11,6 +11,7 @@ import './TemplateProbeTargetL0';
 import './RoleSessionNameManifestL0';
 import './DocsTaskNamesL0';
 import './SecureFileLoaderL0';
+import './SecureFileProxyTlsL0';
 import './PreMaskingClassL0';
 import './CredentialFailClosedMatrixL0';
 import './CredentialTempFileScrubL0';

@@ -26,6 +26,7 @@ tr.setInput('secureVarsFile', 'secure-file-id-e2e');
 
 tr.registerMock('azure-pipelines-tasks-securefiles-common/securefiles-common', {
     SecureFileHelpers: class {
+        serverConnection = {};
         async downloadSecureFile(secureFileId: string): Promise<string> {
             console.log('SECUREFILE_DOWNLOADED:' + secureFileId);
             return varFilePath;

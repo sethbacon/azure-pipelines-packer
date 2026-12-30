@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import * as http from 'http';
 import * as net from 'net';
 import * as path from 'path';
+import { connectProxy } from './connect-proxy';
 
 /**
  * CLASS TEST -- the proxy dispatcher this task ships must work with THIS Node's fetch.
@@ -38,19 +39,7 @@ describe('proxy dispatcher compatibility (class test)', function () {
 
     const tunnels: string[] = [];
     const target = http.createServer((_req, res) => res.end('reached'));
-    const proxy = http.createServer((_req, res) => { res.writeHead(405); res.end(); });
-    proxy.on('connect', (req: http.IncomingMessage, client: net.Socket, head: Buffer) => {
-        tunnels.push(String(req.url));
-        const [host, port] = String(req.url).split(':');
-        const upstream = net.connect(Number(port), host, () => {
-            client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-            upstream.write(head);
-            upstream.pipe(client);
-            client.pipe(upstream);
-        });
-        upstream.on('error', () => client.destroy());
-        client.on('error', () => upstream.destroy());
-    });
+    const proxy = connectProxy(tunnels);
 
     let targetPort: number;
     let proxyPort: number;
