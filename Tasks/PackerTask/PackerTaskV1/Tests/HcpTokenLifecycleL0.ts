@@ -5,8 +5,12 @@ import * as path from 'path';
 import tasks = require('azure-pipelines-task-lib/task');
 import ado = require('@4cloudguru/pipeline-task-ado');
 import { HcpRegistryCredentials } from '../src/hcp-registry-credentials';
+import { TempSecretFileManager } from '../src/temp-secret-file-manager';
 
-/** #584: what happens to the HCP tokens while Packer runs and after it, on a real file system. */
+/**
+ * #584: what happens to the HCP tokens before Packer runs and after it, on a real file
+ * system. TokenRenewalL0 covers the renewal of the Azure DevOps token in between.
+ */
 
 const PROJECT = '0f0e0d0c-0000-4000-8000-000000000001';
 const PROVIDER = `iam/project/${PROJECT}/service-principal/ado/workload-identity-provider/azure-devops`;
@@ -24,8 +28,8 @@ describe('HCP token lifecycle (#584)', () => {
     let inputs: Record<string, string>;
     let warnings: string[];
     let tokens: (() => Promise<string>)[];
-    let renew: (() => void) | undefined;
-    let written: string[];
+    let timers: number;
+    let files: TempSecretFileManager;
     let credentials: HcpRegistryCredentials;
 
     beforeEach(() => {
@@ -35,28 +39,24 @@ describe('HCP token lifecycle (#584)', () => {
         inputs = { environmentServiceNameHCP: 'hcp' };
         warnings = [];
         tokens = [];
-        renew = undefined;
-        written = [];
+        timers = 0;
         /* eslint-disable @typescript-eslint/no-explicit-any */
         (tasks as any).getInput = (name: string) => inputs[name];
         (tasks as any).getEndpointAuthorizationParameter = (_: string, key: string) => ENDPOINT[key];
         (tasks as any).warning = (text: string) => { warnings.push(text); };
         (ado as any).generateIdToken = () => tokens.shift()!();
-        (globalThis as any).setInterval = (callback: () => void) => {
-            renew = callback;
+        (globalThis as any).setInterval = () => {
+            timers++;
             return real.setInterval(() => undefined, 1_000_000).unref();
         };
         /* eslint-enable @typescript-eslint/no-explicit-any */
-        credentials = new HcpRegistryCredentials((prefix, ext, content) => {
-            const file = path.join(home, `${prefix}-${written.length}.${ext}`);
-            fs.writeFileSync(file, content);
-            written.push(file);
-            return file;
-        });
+        files = new TempSecretFileManager();
+        credentials = new HcpRegistryCredentials(files);
     });
 
     afterEach(() => {
         credentials.cleanup();
+        files.cleanup();
         ado.EnvironmentVariableHelper.clearTrackedVariables();
         Object.assign(tasks, { getInput: real.getInput, getEndpointAuthorizationParameter: real.getEndpointAuthorizationParameter, warning: real.warning });
         Object.assign(ado, { generateIdToken: real.generateIdToken });
@@ -77,7 +77,6 @@ describe('HCP token lifecycle (#584)', () => {
         assert.strictEqual(file.workload.provider_resource_name, PROVIDER);
         return fs.readFileSync(file.workload.file.path, 'utf8');
     };
-    const settle = () => new Promise(resolve => setImmediate(resolve));
 
     it('the credential file names the provider and the file with the token', async () => {
         useWorkloadIdentity();
@@ -86,45 +85,9 @@ describe('HCP token lifecycle (#584)', () => {
         assert.strictEqual(tokenPackerReads(), 'first');
     });
 
-    it('the token is renewed while Packer runs', async () => {
-        useWorkloadIdentity();
-        issue('first', 'second');
-        await credentials.apply();
-        renew!();
-        await settle();
-        assert.strictEqual(tokenPackerReads(), 'second');
-        assert.deepStrictEqual(warnings, []);
-    });
-
-    it('a failed renewal keeps the old token, warns, and does not stop the next one', async () => {
-        useWorkloadIdentity();
-        tokens = [() => Promise.resolve('first'), () => Promise.reject(new Error('no answer')), () => Promise.resolve('third')];
-        await credentials.apply();
-        renew!();
-        await settle();
-        assert.strictEqual(tokenPackerReads(), 'first');
-        assert.ok(warnings[0].includes('Could not renew the Azure DevOps token for HCP') && warnings[0].includes('no answer'), warnings[0]);
-        renew!();
-        await settle();
-        assert.strictEqual(tokenPackerReads(), 'third');
-    });
-
-    it('a renewal that finishes after the command writes nothing', async () => {
-        useWorkloadIdentity();
-        let answer!: (token: string) => void;
-        tokens = [() => Promise.resolve('first'), () => new Promise(resolve => { answer = resolve; })];
-        await credentials.apply();
-        renew!();
-        credentials.cleanup();
-        const before = written.length;
-        answer('late');
-        await settle();
-        assert.strictEqual(written.length, before);
-    });
-
     it('the client secret needs no renewal', async () => {
         await credentials.apply();
-        assert.strictEqual(renew, undefined);
+        assert.strictEqual(timers, 0);
     });
 
     describe('the access token that the HCP SDK saves in the home folder', () => {

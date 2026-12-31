@@ -169,7 +169,7 @@ export abstract class BasePackerCommandHandler {
      */
     protected providerVarArgs: string[] = [];
 
-    private readonly hcpRegistry = new HcpRegistryCredentials((prefix, ext, content) => this.writeTrackedSecretFile(prefix, ext, content));
+    private readonly hcpRegistry = new HcpRegistryCredentials(this.tempSecretFiles);
 
     /**
      * Emits the provider's `-var` entries. Must run AFTER handleProvider()
@@ -390,14 +390,13 @@ export abstract class BasePackerCommandHandler {
     }
 
     /**
-     * Requests an ADO OIDC token for `serviceConnection`, masks it, and writes it
-     * to a tracked `.jwt` temp file (the shared AWS/GCP Workload Identity Federation
-     * idiom). Returns the token file path.
+     * Requests an ADO OIDC token for `serviceConnection` and writes it to a tracked
+     * `.jwt` temp file (the shared AWS/GCP Workload Identity Federation idiom).
+     * Returns the token file path. Both SDKs read the file again when their session
+     * ends, so it is given a new token for as long as Packer runs.
      */
     protected async writeOidcTokenFile(serviceConnection: string, prefix: string): Promise<string> {
-        const oidcToken = await generateIdToken(serviceConnection);
-        tasks.setSecret(oidcToken);
-        return this.writeTrackedSecretFile(prefix, 'jwt', oidcToken);
+        return this.tempSecretFiles.writeRenewed(prefix, 'jwt', () => generateIdToken(serviceConnection));
     }
 
     /**
@@ -409,7 +408,6 @@ export abstract class BasePackerCommandHandler {
      * uncaughtException, and five suites call it on a handler instance.
      */
     public cleanupTempFiles(): void {
-        // First: it stops the token renewal, which writes a file.
         this.hcpRegistry.cleanup();
         this.tempSecretFiles.cleanup();
     }

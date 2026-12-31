@@ -3,7 +3,7 @@ import fs = require('fs');
 import os = require('os');
 import path = require('path');
 import { randomUUID as uuidV4 } from 'crypto';
-import { writeSecretFile, scrubFile } from '@4cloudguru/pipeline-task-ado';
+import { writeRenewedSecretFile, writeSecretFile, scrubFile } from '@4cloudguru/pipeline-task-ado';
 import { SecureFileLoader } from './secure-file-loader';
 
 /**
@@ -41,6 +41,24 @@ export class TempSecretFileManager {
      * tracks it for cleanup, and returns the path.
      */
     public writeTracked(prefix: string, ext: string, content: string): string {
+        const filePath = this.newPath(prefix, ext);
+        writeSecretFile(filePath, content);
+        this.files.push(filePath);
+        return filePath;
+    }
+
+    /**
+     * Like writeTracked, for a sign-in token: the file gets a new one from `request` every
+     * two minutes. cleanup() ends that by deleting the file.
+     */
+    public async writeRenewed(prefix: string, ext: string, request: () => Promise<string>): Promise<string> {
+        const filePath = this.newPath(prefix, ext);
+        await writeRenewedSecretFile(filePath, request);
+        this.files.push(filePath);
+        return filePath;
+    }
+
+    private newPath(prefix: string, ext: string): string {
         // Prefer Agent.TempDirectory (purged between jobs) over the shared OS
         // tmpdir so an abnormal termination (SIGKILL, hard crash) that skips the
         // finally-block/signal-handler cleanup still gets an agent-provided
@@ -48,10 +66,7 @@ export class TempSecretFileManager {
         // os.tmpdir() for headless/mock runs (and any run where the variable is
         // unset), which is every existing test -- no behavior change there.
         const baseDir = tasks.getVariable('Agent.TempDirectory') || os.tmpdir();
-        const filePath = path.join(baseDir, `${prefix}-${uuidV4()}.${ext}`);
-        writeSecretFile(filePath, content);
-        this.files.push(filePath);
-        return filePath;
+        return path.join(baseDir, `${prefix}-${uuidV4()}.${ext}`);
     }
 
     /** Records the downloaded secure var file so cleanup can delete it too. */

@@ -321,28 +321,23 @@ HCP accepts this only for a service principal that belongs to a **project**. The
 
 The [end-to-end HCP Packer pipeline](yaml-examples.md#end-to-end-hcp-packer-pipeline) shows these inputs in a complete pipeline.
 
-The task writes two files that only the agent's user can read: the token, and a credential file that tells Packer how to exchange it. It passes the second one to Packer as `HCP_CRED_FILE` and deletes both after the command. Unlike the cloud providers, the token is renewed every two minutes while Packer runs, so a long build can still record its result in the registry.
+The task writes two files that only the agent's user can read: the token, and a credential file that tells Packer how to exchange it. It passes the second one to Packer as `HCP_CRED_FILE` and deletes both after the command. The token is renewed every two minutes while Packer runs, so a long build can still record its result in the registry.
 
 ## Long-running builds and WIF token lifetime
 
-The ADO OIDC ID token is **short-lived — minutes, not hours**. Azure DevOps chooses the exact lifetime and has shortened it before, so this extension does not encode a figure and neither does this guide; treat it as "expires during a long build" rather than as a number you can plan against.
+The Azure DevOps token is **short-lived: minutes, not hours**. Azure DevOps chooses the exact lifetime and has shortened it before, so this guide does not name a figure. The token is exchanged for a cloud session, which has its own, longer lifetime. A build that takes longer than that session needs a new token.
 
-This section is about the cloud providers. For the [HCP Packer registry](#hcp-packer-registry) the task does renew the token.
+| Provider | What the task does during the build | Can the build outlast the first session? |
+| -------- | ----------------------------------- | ---------------------------------------- |
+| AWS | Writes a new token to the file every two minutes | Yes. The session lasts one hour; when it ends, the AWS SDK reads the file again |
+| GCP | Writes a new token to the file every two minutes | Yes. Google's library reads the file again when the access token ends |
+| OCI | Exchanges a new token for a new User Principal Session Token (UPST) every two minutes and writes that to the file | Yes. The plugin reads the file for every request |
+| [HCP Packer registry](#hcp-packer-registry) | Writes a new token to the file every two minutes | Yes |
+| Azure | Nothing: Packer gets the token as the value of a variable, which cannot change while it runs | **No** |
 
-What this repo *can* state, because it is a property of the code rather than of ADO's issuing policy: **the token is fetched exactly once, at the start of the command, and is never refetched or refreshed for the life of the build.** `generateIdToken()` (`@4cloudguru/pipeline-task-ado`) has no expiry handling and no refresh path — it acquires the token, retries only transport failures, and returns. The token is then injected statically (as `PKR_VAR_arm_client_jwt` for Azure, or written to the file `AWS_WEB_IDENTITY_TOKEN_FILE` / the GCP `external_account` credential source points at). It is a client assertion, exchanged once by the cloud SDK for an access token or role session; that exchanged credential has its own, longer lifetime, and it is not refreshed from the ADO token either.
+If a renewal fails, the task logs the warning `Could not renew the sign-in token of the service connection` with the reason, and tries again two minutes later. The build goes on with the token it has.
 
-OCI is the one provider where the task performs that exchange itself rather than handing the assertion to the cloud SDK: the ADO token is traded for a **User Principal Session Token** before Packer starts, and it is the UPST — not the ADO token — that is written to disk and named by the generated config file. That shortens the exposure of the federated assertion, but it does not change the shape of this limitation. The UPST is minted once, has its own bounded lifetime, and this task never refreshes it.
-
-A Packer build that runs longer than the exchanged credential's lifetime will start failing cloud API calls partway through. For Azure specifically, `packer-plugin-azure`'s calls to Entra will start returning **`AADSTS700024: Client assertion is not within its valid time range`** — this is a well-known failure mode for Azure DevOps-issued OIDC tokens on long-running operations (see Microsoft's WIF troubleshooting guidance for `AADSTS700024`). AWS, GCP and OCI builds can fail similarly once the assumed role session, Workload Identity Pool token or UPST expires.
-
-If your Packer templates build large or slow images (long provisioner scripts, big base images, multi-hour builds):
-
-- **Azure**: prefer a **Managed Identity**-backed service connection (`ManagedServiceIdentity` authorization scheme) for long builds — MSI credentials are refreshed by the Azure SDK for the life of the process, unlike a one-shot WIF assertion. If MSI is not available in your environment, a Service Principal with a client secret is the other long-build-safe fallback (the task will emit a warning recommending WIF, which you can accept for this specific case).
-- **AWS**: the session lasts **one hour**, and raising the IAM role's **Maximum session duration** does not change that. That setting is only a ceiling for callers that ask for a longer session; the web-identity environment variables this task sets have no way to ask, so STS applies its one-hour default. When the session ends the SDK tries to exchange the same ADO token again, which has expired by then. For builds that take longer, use the static-key scheme (`environmentAuthSchemeAWS: ServiceConnection`) for that pipeline, with an IAM user limited to what the build needs and a rotated key.
-- **GCP**: the exchanged access token from `external_account` credentials is refreshed automatically by Google's client libraries as long as the underlying ADO OIDC token used to establish it is still valid — but since the ADO token is one-shot and non-refreshable here, the build is bounded by that token's lifetime plus the derived session length, exactly as above.
-- **OCI**: the build is bounded by the UPST's lifetime, which Oracle sets and this task does not configure. There is no equivalent of AWS's role session-duration dial to turn up. If a build reliably outlives it, use the **API key** scheme (`environmentAuthSchemeOCI: ServiceConnection`) for that pipeline instead — an API key does not expire, which is the whole tradeoff being made, and it is the reason this task keeps both schemes rather than replacing one with the other.
-
-For the cloud providers there is currently no code path in this task that refetches the ADO OIDC token mid-build; the safest choice for long Azure builds today is Managed Identity or Service Principal rather than WIF.
+**Azure**: once the first session ends, `packer-plugin-azure`'s calls to Entra return **`AADSTS700024: Client assertion is not within its valid time range`**, a well-known failure for tokens issued by Azure DevOps on long operations. For long builds, prefer a **Managed Identity**-backed service connection (`ManagedServiceIdentity` authorization scheme): the Azure SDK renews those credentials for the life of the process. If that is not available in your environment, use a Service Principal with a client secret. The task warns and recommends WIF, which you can accept for this specific case.
 
 ## Prefer WIF over static keys
 
