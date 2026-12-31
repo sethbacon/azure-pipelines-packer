@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.8.2](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.8.1...v1.8.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* renew the AWS, GCP and OCI sign-in tokens while Packer runs ([#648](https://github.com/sethbacon/azure-pipelines-packer/issues/648)) ([3cf5493](https://github.com/sethbacon/azure-pipelines-packer/commit/3cf5493a8f06b1d5fe6a2ac09bc385e3c0d07a9b))
+* verify the certificate when a secure file is downloaded through a proxy ([#646](https://github.com/sethbacon/azure-pipelines-packer/issues/646)) ([515218c](https://github.com/sethbacon/azure-pipelines-packer/commit/515218c5355e3ffbb10f5cf0592ee294482f6710))
+
+
+### Documentation
+
+* show how to authorize the update that removes a permission ([#643](https://github.com/sethbacon/azure-pipelines-packer/issues/643)) ([c793327](https://github.com/sethbacon/azure-pipelines-packer/commit/c793327bffe339a8e2019758347ee043157f1b9e))
+
 ## [1.8.1](https://github.com/sethbacon/azure-pipelines-packer/compare/v1.8.0...v1.8.1) (2026-12-29)
 
 
