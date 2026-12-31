@@ -160,3 +160,11 @@ During `init` and the `plugins` commands Packer checks each plugin against the `
 The installer honours the agent's proxy configuration (`tasks.getHttpProxyConfiguration()`). Ensure the agent's proxy is configured so it can reach `releases.hashicorp.com`, `checkpoint-api.hashicorp.com`, and your registry/mirror.
 
 The default `hashicorp` source does not need the agent to resolve public names itself. The `registry` and `mirror` sources do, because the installer refuses a host that resolves to a private address. If the agent cannot resolve the host ("getaddrinfo ENOTFOUND"), name it in `registryAllowedHosts` or `mirrorAllowedHosts`; a named host is not looked up. A pinned version that is already cached and verified needs neither.
+
+### Downloading `secureVarsFile` fails with a certificate error
+
+**Symptom:** On a self-hosted agent with a proxy, a step with `secureVarsFile` fails with `self-signed certificate in certificate chain` or `unable to get local issuer certificate`.
+
+**Cause:** On an agent with a proxy, the download from Azure DevOps used to accept any certificate. It is now verified as on every other agent. A proxy that inspects TLS traffic presents certificates of its own authority, which the agent has to trust.
+
+**Fix:** Set the environment variable `NODE_EXTRA_CA_CERTS` to the path of the authority's certificate (PEM) for the agent process, for example in the agent's `.env` file, and restart the agent. An agent that was configured with `--sslcacert` or `--sslskipcertvalidation` keeps that setting.
