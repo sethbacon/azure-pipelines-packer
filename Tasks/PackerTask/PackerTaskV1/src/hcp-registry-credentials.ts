@@ -4,6 +4,7 @@ import os = require('os');
 import path = require('path');
 import { EnvironmentVariableHelper, generateIdToken, replaceSecretFile } from '@4cloudguru/pipeline-task-ado';
 import { assertIdentityValue, neutralizeEnvironmentVariables, requireIdentityField, requireSecretField } from './credential-guards';
+import { TempSecretFileManager } from './temp-secret-file-manager';
 
 /** HCP project IDs are UUIDs. */
 const HCP_PROJECT_ID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -20,13 +21,6 @@ const HCP_PROVIDER_PATTERN = /^iam\/project\/[0-9a-f-]{36}\/service-principal\/[
  * apply to credentials that come from a service connection.
  */
 const HCP_REDIRECTING_ENV = ['HCP_AUTH_URL', 'HCP_AUTH_TLS', 'HCP_API_ADDRESS', 'HCP_API_HOST', 'HCP_API_TLS'] as const;
-
-/**
- * Azure DevOps tokens last a few minutes. Packer exchanges one for an HCP access token at
- * the start, and reads the token file again when that ends. The file must hold a token that
- * is still valid then, or a long build could not record its result.
- */
-const TOKEN_RENEWAL_MS = 2 * 60 * 1000;
 
 /** The file holds a few tokens. Anything much larger is not one the HCP SDK wrote. */
 const TOKEN_CACHE_MAX_BYTES = 1024 * 1024;
@@ -73,12 +67,10 @@ export function readHcpIdentity(): HcpIdentity | undefined {
  * `provider` input, because the registry is used next to whichever cloud builds the image.
  */
 export class HcpRegistryCredentials {
-    private renewal: NodeJS.Timeout | undefined;
     /** Where the HCP SDK saves its access token. Decided once, so that a later change of HOME cannot hide it. */
     private cached: { file: string; section: string; key: string } | undefined;
 
-    /** @param writeTrackedFile writes a file only the agent's user can read, and deletes it after the command. */
-    constructor(private readonly writeTrackedFile: (prefix: string, ext: string, content: string) => string) { }
+    constructor(private readonly secretFiles: TempSecretFileManager) { }
 
     /** Does nothing unless a connection is named. */
     public async apply(): Promise<void> {
@@ -95,8 +87,6 @@ export class HcpRegistryCredentials {
 
     /** Runs after the command, and again when the job is cancelled. Must not throw or wait. */
     public cleanup(): void {
-        clearInterval(this.renewal);
-        this.renewal = undefined;
         this.forgetAccessToken();
         this.cached = undefined;
     }
@@ -108,10 +98,14 @@ export class HcpRegistryCredentials {
         this.cached = { file: tokenCacheFile(), section: 'service-principals', key: clientId };
     }
 
-    /** Packer exchanges the Azure DevOps token for an HCP access token itself, as this file tells it to. */
+    /**
+     * Packer exchanges the Azure DevOps token for an HCP access token itself, as the
+     * credential file tells it to. It reads the token file again when that ends, so the
+     * file is given a new token for as long as Packer runs.
+     */
     private async applyWorkloadIdentity(serviceName: string, provider: string): Promise<void> {
-        const tokenFile = this.writeTrackedFile('hcp-oidc-token', 'jwt', await requestToken(serviceName));
-        const credentialFile = this.writeTrackedFile('hcp-credentials', 'json', JSON.stringify({
+        const tokenFile = await this.secretFiles.writeRenewed('hcp-oidc-token', 'jwt', () => requestToken(serviceName));
+        const credentialFile = this.secretFiles.writeTracked('hcp-credentials', 'json', JSON.stringify({
             scheme: 'workload',
             workload: { provider_resource_name: provider, file: { path: tokenFile } },
         }));
@@ -120,19 +114,6 @@ export class HcpRegistryCredentials {
         neutralizeEnvironmentVariables([...HCP_REDIRECTING_ENV, 'HCP_CLIENT_ID', 'HCP_CLIENT_SECRET'], 'HCP Workload Identity Federation');
         EnvironmentVariableHelper.setEnvironmentVariable('HCP_CRED_FILE', credentialFile, false, true);
         this.cached = { file: tokenCacheFile(), section: 'workloads', key: provider };
-        this.renewal = setInterval(() => void this.renewToken(serviceName, tokenFile), TOKEN_RENEWAL_MS).unref();
-    }
-
-    private async renewToken(serviceName: string, tokenFile: string): Promise<void> {
-        try {
-            const token = await requestToken(serviceName);
-            // The command may have ended in the meantime, and the files with it.
-            if (!this.renewal) return;
-            // Replaced in one step, because Packer can read the file at any moment.
-            fs.renameSync(this.writeTrackedFile('hcp-oidc-token', 'jwt', token), tokenFile);
-        } catch (error) {
-            tasks.warning(`Could not renew the Azure DevOps token for HCP; trying again in ${TOKEN_RENEWAL_MS / 60_000} minutes. ${error}`);
-        }
     }
 
     /**

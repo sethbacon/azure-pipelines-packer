@@ -233,9 +233,6 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
             tasks.warning("The template never refers to var.oci_access_cfg_file, so the session token this task gets from Oracle is not used and the build may authenticate with the agent's own ~/.oci/config instead of the service connection. Set access_cfg_file = var.oci_access_cfg_file in the oracle-oci source.");
         }
 
-        const oidcToken = await generateIdToken(wifServiceName);
-        tasks.setSecret(oidcToken);
-
         // Ephemeral RSA key pair: OCI binds the issued UPST to it, and the
         // plugin signs subsequent API requests with the private half.
         const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
@@ -247,9 +244,6 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
         // line-wise; setSecret rejects multi-line input outright.
         maskSecretLines(privateKey);
 
-        const upst = await exchangeOidcForUpst(oidcToken, identityDomainUrl, clientId, publicKey);
-        tasks.setSecret(upst);
-
         // The fingerprint OCI expects for a session-token profile is the MD5 of
         // the ephemeral public key's SPKI DER, colon-grouped.
         const der = crypto.createPublicKey(publicKey).export({ type: 'spki', format: 'der' });
@@ -257,7 +251,13 @@ export class PackerCommandHandlerOCI extends BasePackerCommandHandler {
         const fingerprint = md5.match(/.{2}/g)!.join(':');
 
         const privateKeyPath = this.writeTrackedSecretFile('oci-wif-key', 'pem', privateKey);
-        const upstPath = this.writeTrackedSecretFile('oci-wif-upst', 'jwt', upst);
+        // The plugin reads this file for every request, so a new UPST for the same key pair
+        // takes effect at once, and a build can outlast the first one.
+        const upstPath = await this.tempSecretFiles.writeRenewed('oci-wif-upst', 'jwt', async () => {
+            const oidcToken = await generateIdToken(wifServiceName);
+            tasks.setSecret(oidcToken);
+            return exchangeOidcForUpst(oidcToken, identityDomainUrl, clientId, publicKey);
+        });
 
         // `fingerprint` is present only to satisfy the plugin's non-empty
         // KeyFingerprint() gate -- it plays no part in ST$ session-token auth.

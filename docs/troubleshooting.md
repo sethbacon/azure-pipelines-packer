@@ -118,7 +118,12 @@ WIF token generation requires the pipeline to allow OAuth token access and the s
 
 ## Build fails partway through with `AADSTS700024` or another mid-build auth error
 
-The ADO OIDC token used for Workload Identity Federation with a cloud provider is fetched once at the start of the command and is never refreshed, and the cloud credential exchanged from it is time-limited too. A Packer build that outlives them will fail with an authentication error partway through — for Azure specifically, `AADSTS700024: Client assertion is not within its valid time range`. This is not a misconfiguration: it is a lifetime limitation of the one-shot WIF token exchange. For long-running builds, switch to a Managed Identity-backed connection (Azure), a static-key connection (AWS), or the API-key scheme (OCI). Raising the AWS role's maximum session duration does **not** help. See [Long-running builds and WIF token lifetime](wif-setup.md#long-running-builds-and-wif-token-lifetime) for the lifetimes and the options on all four providers.
+The Azure DevOps token used for Workload Identity Federation is valid for minutes, and the cloud session exchanged from it is time-limited too.
+
+- **Azure**: the plugin takes the token as a fixed value, so it cannot be renewed. A build that outlasts the first session fails with `AADSTS700024: Client assertion is not within its valid time range`. This is not a misconfiguration. For long builds, switch to a connection that uses a Managed Identity.
+- **AWS, GCP and OCI**: the task renews the token while Packer runs. If the step log has the warning `Could not renew the sign-in token of the service connection`, the reason is in that line. Without the warning, check that the clock of the agent is synchronized. Up to version 1.8.1 these tokens were not renewed, so a long build failed after about an hour: update the extension.
+
+See [Long-running builds and WIF token lifetime](wif-setup.md#long-running-builds-and-wif-token-lifetime).
 
 ## Resources are left behind after a build is cancelled
 
