@@ -204,8 +204,11 @@ Releases are automated via [release-please](https://github.com/googleapis/releas
    change is exempt: it never changes what `npm ci --omit=dev` bundles into the `.vsix`. Three
    layers enforce this, so in the normal case there is nothing to do by hand:
 
-   - **Auto-bump (primary):** `.github/workflows/release-pr-minor-bumps.yml` triggers on the Release
-     PR, runs `scripts/bump-minor-versions.js`, and pushes the bumps back onto it.
+   - **Auto-bump (primary):** the `auto-bump` job in `.github/workflows/release-please.yml` runs after
+     every release-please run on `main`. It runs `scripts/bump-minor-versions.js` from `main` on the
+     files of the Release PR and pushes the bumps back onto it. It does not run on the pull request
+     itself, because it uses the release App key, which only `main` can read (the
+     `release-automation` environment).
    - **Merge gate (backstop):** the `Release PR Minor Bumps` required check in
      `.github/workflows/pr-checks.yml` runs `scripts/check-minor-bumps.js` against the Release PR
      and fails it if any bump is still missing.
@@ -229,7 +232,7 @@ Releases are automated via [release-please](https://github.com/googleapis/releas
 | `AZDO_PUBLISH_CLIENT_ID`   | Variable | Client ID of the Entra app whose federated credential publishes to the Marketplace |
 | `AZDO_PUBLISH_TENANT_ID`   | Variable | Entra tenant ID for the publish login                                              |
 | `RELEASE_DISPATCH_APP_ID`  | Variable | GitHub App client ID for release-please                                            |
-| `RELEASE_DISPATCH_APP_KEY` | Secret   | GitHub App private key for release-please                                          |
+| `RELEASE_DISPATCH_APP_KEY` | Secret   | GitHub App private key for release-please, in the `release-automation` environment |
 
 The Marketplace publish uses **GitHub OIDC federated to Microsoft Entra** — there is no stored Marketplace PAT. The `release.yml` publish job runs under the `marketplace` environment with `id-token: write`, signs in via `azure/login` using `AZDO_PUBLISH_CLIENT_ID`/`AZDO_PUBLISH_TENANT_ID`, exchanges the OIDC token for a short-lived Entra access token, and passes it to `tfx extension publish`. The Entra app must have a federated credential whose subject is `repo:sethbacon/azure-pipelines-packer:environment:marketplace`.
 
