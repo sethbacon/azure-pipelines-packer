@@ -48,13 +48,22 @@ exempt: it never changes what `npm ci --omit=dev` bundles into the `.vsix`. This
 manual step**: it is applied and enforced in three layers (#192), matching the sibling
 `azure-pipelines-terraform` repo —
 
-1. `release-pr-minor-bumps.yml` applies the bumps automatically on the release-please Release PR
-   (`scripts/bump-minor-versions.js`, idempotent — never hand-edit a `Minor`, and never bump an
+1. the `auto-bump` job in `release-please.yml` applies the bumps to the release-please Release PR
+   after every push to `main` (`scripts/bump-minor-versions.js`, idempotent — never hand-edit a `Minor`, and never bump an
    already-bumped task again),
 2. the `Release PR Minor Bumps` merge gate in `pr-checks.yml` fails a Release PR that is still
    missing them, and
 3. release.yml's tag-time `Verify per-task Minor bumps` guard (`scripts/check-minor-bumps.js`) is
    the last line, before anything is built or signed.
+
+The `release-automation` environment holds `RELEASE_DISPATCH_APP_KEY`, the key of the App that opens
+the Release PR and pushes the bumps. Its deployment rule must allow the branch `main` and nothing
+else, and the repository must not have a repository secret of the same name: any workflow on any
+branch can read one of those. A job that needs the key names the environment and runs on `push`,
+`schedule` or `workflow_dispatch`, never on `pull_request`. `weekly-security.yml` verifies both
+conditions. `SUITE_READ_APP_KEY` stays a repository secret, as an accepted risk: `replay / replay`
+reads it and is required on every pull request, so an environment limited to `main` would block them
+all. That App is set up to read only. Revisit before giving write access to anyone else.
 
 ## Trademark
 
@@ -152,15 +161,15 @@ azure-pipelines-packer/
     │                         #     and the two release-parsing guards (release-please can parse the
     │                         #     squash; at most ONE breaking-change declaration across its commits)
     ├── release.yml           # Tag-triggered: build, sign, attest, publish, draft/undraft release
-    ├── release-please.yml    # main-triggered: version-bump PR automation
-    ├── release-pr-minor-bumps.yml # Release-PR-triggered: auto-applies per-task Minor bumps
+    ├── release-please.yml    # main-triggered: version-bump PR automation, then the per-task Minor
+    │                         #     bumps on that PR
     ├── release-pr-guard.yml  # Posts release-guard/link-regrade; see Branch Protection above
     ├── codeql.yml            # CodeQL analysis (PR, push to main, weekly)
     ├── workflow-hardening.yml # SHA pins, --ignore-scripts, timeouts and egress policy of every workflow
     ├── signature-replay.yml  # Replays the defect-class signatures of security-orchestration
     ├── dependabot-ci-health.yml # Daily check that Dependabot PRs get a working CI run
-    └── weekly-security.yml   # OSV scan, GPG key freshness, marketplace environment protection,
-                              #     stale-Dependabot check
+    └── weekly-security.yml   # OSV scan, GPG key freshness, protection of the marketplace and
+                              #     release-automation environments, stale-Dependabot check
 ```
 
 ### Where the class gates live

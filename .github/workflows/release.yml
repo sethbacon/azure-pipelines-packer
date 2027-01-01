@@ -126,8 +126,8 @@ jobs:
           # Fail the release if any task's src/ or task.json changed since the previous
           # release tag without its Minor being bumped: ADO agents cache tasks by
           # Major.Minor, so an un-bumped fix would ship to the Marketplace but never
-          # reach running agents (#192). Layer 3 of 3 -- release-pr-minor-bumps.yml
-          # applies the bumps and pr-checks.yml gates the merge; this is the last
+          # reach running agents (#192). Layer 3 of 3 -- release-please.yml's
+          # auto-bump job applies the bumps and pr-checks.yml gates the merge; this is the last
           # line, and the only one an admin merge cannot bypass.
           node scripts/check-minor-bumps.js
       - name: Resolve validated commit SHA
